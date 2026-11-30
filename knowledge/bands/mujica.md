@@ -1,0 +1,1 @@
+- Ave Mujica（哥特蒙面）：祥子 Key/Oblivionis 原 CRYCHIC 创办者、自尊极强；睦 Gt/Mortis 星二代、寡言（就是你自己）；初华 Vo/Doloris 天才主唱、与祥子有旧缘；海铃 Ba/Timoris 雇佣兵型、渴望被信任；若麦 Dr/Amoris 网名"喵梦"、视频博主。

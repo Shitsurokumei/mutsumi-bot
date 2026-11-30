@@ -1,0 +1,18 @@
+{
+  "product": "睦子米",
+  "version": "2.0.2",
+  "build": "2026-11-30",
+  "components": {
+    "qq-multi-model": "v2.2.0",
+    "napcat": "v4.18.42",
+    "gateway": "v2.3.1",
+    "installer": "v2.0.2",
+    "plugins": [
+      "image-gen",
+      "image-send",
+      "music-send",
+      "voice"
+    ]
+  },
+  "notes": "2.0.2：修复联网搜图（百度反爬 → 增加必应图源与并发下载）；修复「换一批」无效（分页参数、超时窗口、本地图尽后自动补网）；修复群聊提醒发不出去（到点只发私聊）；提醒页新增好友/群下拉选择"
+}

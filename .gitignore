@@ -1,0 +1,61 @@
+# ===== 运行时数据（含密钥与隐私，绝不入库）=====
+config.yaml
+config.yaml.bak*
+panel-data/
+memory/
+logs/
+tmp/
+_voice/
+_web/
+联网下载/
+素材库/
+models/
+tts/
+NapCat/
+node_modules/
+plugins/gallery/
+knowledge/.index.json
+
+# ===== 个人标识（含 QQ 号 / 本机路径）=====
+main-qq.txt
+main-name.txt
+memory-path.txt
+backend.txt
+
+# ===== 二进制与打包产物 =====
+*.exe
+*.dll
+*.zip
+*.7z
+*.rar
+*.nupkg
+*.msi
+*.silk
+*.wav
+*.mp3
+*.mp4
+
+# ===== 日志与备份 =====
+*.log
+*.out
+*.err
+*.bak
+*.bak*
+backups/
+
+# ===== 占位与系统文件 =====
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+
+# ===== app 目录：只要源码，不要编译产物 =====
+app/*
+!app/_build/
+app/_build/*.png
+
+# ===== 开发过程记录 / 含密钥的自检脚本（不入库）=====
+PROGRESS-*.txt
+tools/check-package.ps1
+tools/_历史/

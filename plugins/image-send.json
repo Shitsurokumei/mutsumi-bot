@@ -1,0 +1,24 @@
+{
+  "_说明": "图库：plugins\\gallery\\分类名\\ 放图；extraRoots 可直接指向素材库。指令：/img、/img 角色名、/img 泳装、发张表情包",
+  "enable": true,
+  "cooldownSeconds": 5,
+  "maxBytes": 8388608,
+  "extraRoots": [
+    {
+      "category": "个人",
+      "path": "../素材库/个人"
+    },
+    {
+      "category": "合影",
+      "path": "../素材库/合影"
+    }
+  ],
+  "excludePatterns": [],
+  "charExcludeCategories": [
+    "表情包"
+  ],
+  "webSearch": true,
+  "randomExcludeCategories": [
+    "表情包"
+  ]
+}

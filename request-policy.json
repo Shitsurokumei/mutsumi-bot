@@ -1,0 +1,7 @@
+{
+  "_说明": "auto=自动同意  ask=先私发给大号等指令  manual=只记日志  deny=自动拒绝",
+  "friend": "ask",
+  "groupInvite": "auto",
+  "groupAdd": "manual",
+  "denyUsers": []
+}

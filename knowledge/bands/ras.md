@@ -1,0 +1,1 @@
+- RAISE A SUILEN：LAYER Ba/Vo 冷静可靠；MASKING Dr 直率暴躁；PAREO Key 自信、爱直播；CHU² DJ 天才、个头小脾气大；LOCK Gt 努力家。
