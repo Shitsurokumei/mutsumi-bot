@@ -45,6 +45,7 @@ static class Program
     static Panel[] pages;
     static Button btnBack, btnNext, btnCancel;
     static TextBox txtDir, txtData, txtLog;
+    static TextBox txtDoctor;
     static TextBox txtMaster, txtAlias, txtRegion;
     static ComboBox cmbCountry;
     static string personaName = "";
@@ -59,6 +60,7 @@ static class Program
 
     static List<Item> models = new List<Item>();
     static List<Item> worlds = new List<Item>();
+    static List<Item> components = new List<Item>();
     static List<string> coreFiles = new List<string>();
     static bool hasManifest = false;
     static int gpuTotalMB = 0;
@@ -188,6 +190,22 @@ static class Program
                     worlds.Add(it);
                 }
             }
+            object[] cs = root.ContainsKey("components") ? root["components"] as object[] : null;
+            if (cs != null)
+            {
+                foreach (object o in cs)
+                {
+                    Dictionary<string, object> d = o as Dictionary<string, object>;
+                    if (d == null) continue;
+                    Item it = new Item();
+                    it.id = Str(d, "id");
+                    it.label = Str(d, "label");
+                    it.desc = Str(d, "desc");
+                    it.sizeMB = Num(d, "sizeMB");
+                    it.on = Bool(d, "defaultOn");
+                    components.Add(it);
+                }
+            }
         }
         catch (Exception) { hasManifest = false; }
     }
@@ -273,15 +291,16 @@ static class Program
         f.Controls.Add(host);
         f.Controls.SetChildIndex(host, 0);
 
-        pages = new Panel[8];
+        pages = new Panel[9];
         pages[0] = BuildWelcome();
         pages[1] = BuildOptions();
         pages[2] = BuildName();
         pages[3] = BuildRegion();
-        pages[4] = BuildModels();
-        pages[5] = BuildWorlds();
-        pages[6] = BuildProgress();
-        pages[7] = BuildDone();
+        pages[4] = BuildComponents();
+        pages[5] = BuildModels();
+        pages[6] = BuildWorlds();
+        pages[7] = BuildProgress();
+        pages[8] = BuildDone();
         foreach (Panel p in pages) { p.Visible = false; host.Controls.Add(p); }
 
         f.AcceptButton = btnNext;
@@ -502,7 +521,68 @@ static class Program
         return p;
     }
 
-    // ---------------- 页 4：模型 ----------------
+    // ---------------- 页 4：组件（素材库 / 音乐 / 语音 / 生图） ----------------
+    static bool CompOn(string id)
+    {
+        foreach (Item c in components)
+        {
+            if (c.id == id) return c.box == null || c.box.Checked;
+        }
+        return true;   // 旧清单（无 components）时视为全选
+    }
+
+    static Panel BuildComponents()
+    {
+        Panel p = NewPage();
+        p.Controls.Add(Lbl("要装哪些东西", 0, 2, 700, 12F, true, Ink));
+        p.Controls.Add(Lbl("核心是必装的；其余取消勾选就不会解压，也不占空间。模型在第 5 步单独选。", 0, 38, 780, 9F, false, Sub));
+
+        int y = 78;
+        if (components.Count == 0)
+        {
+            p.Controls.Add(Lbl("（清单里没有组件信息，将全部安装）", 0, y, 700, 9F, false, Sub));
+            return p;
+        }
+
+        foreach (Item c in components)
+        {
+            if (c.id.StartsWith("models-")) continue;   // 模型在模型页选
+            bool must = (c.id == "core");
+
+            Panel row = new Panel();
+            row.Location = new Point(0, y);
+            row.Size = new Size(800, 52);
+            row.BackColor = Card;
+            p.Controls.Add(row);
+
+            CheckBox cb = new CheckBox();
+            cb.Location = new Point(12, 6);
+            cb.Width = 620;
+            cb.Text = c.label + "    " + (c.sizeMB > 0 ? FmtMB(c.sizeMB) : "（未随包）");
+            cb.Checked = must || c.on;
+            cb.Enabled = !must;
+            cb.ForeColor = Ink;
+            cb.Font = new Font("Microsoft YaHei UI", 9.5F, FontStyle.Bold);
+            row.Controls.Add(cb);
+            c.box = cb;
+
+            Label d = new Label();
+            d.Text = (must ? "必装 · " : "") + c.desc;
+            d.Location = new Point(32, 28);
+            d.Width = 750;
+            d.ForeColor = Sub;
+            d.Font = new Font("Microsoft YaHei UI", 8.5F);
+            row.Controls.Add(d);
+
+            if (must) cb.Checked = true;
+            y += 58;
+        }
+
+        p.Controls.Add(Lbl("注：取消「语音包」后，TTS / ASR 不会启动，控制台会提示「语音包未安装」。", 0, y + 6, 780, 8.5F, false, Sub));
+        return p;
+    }
+
+    // ---------------- 页 5：模型 ----------------
     static Panel BuildModels()
     {
         Panel p = NewPage();
@@ -765,9 +845,29 @@ static class Program
         p.Controls.Add(Lbl("如果装了本地模型，需要重启 Ollama 才会看到它们（安装器已写 OLLAMA_MODELS）。", 0, 122, 740, 9F, false, Sub));
         p.Controls.Add(Lbl("注意：不要把这个目录做成符号链接 / 目录链接，否则 Ollama 会读不到模型。", 0, 146, 740, 9F, false, Color.FromArgb(180, 83, 9)));
 
+        p.Controls.Add(Lbl("自检（doctor）", 0, 176, 300, 9F, true, Ink));
+        txtDoctor = new TextBox();
+        txtDoctor.Multiline = true;
+        txtDoctor.ReadOnly = true;
+        txtDoctor.ScrollBars = ScrollBars.Vertical;
+        txtDoctor.Location = new Point(0, 200);
+        txtDoctor.Size = new Size(700, 150);
+        txtDoctor.BackColor = Color.FromArgb(252, 253, 255);
+        txtDoctor.BorderStyle = BorderStyle.FixedSingle;
+        txtDoctor.Font = new Font("Consolas", 8.5F);
+        txtDoctor.Text = "安装完成后这里会显示自检结果…";
+        p.Controls.Add(txtDoctor);
+
+        Button openDir = MakeBtn(p, "打开安装目录", 0, 360, false);
+        openDir.Width = 130;
+        openDir.Click += delegate { try { Process.Start("explorer.exe", installDir); } catch (Exception) { } };
+        Button openPanel = MakeBtn(p, "打开控制台", 140, 360, false);
+        openPanel.Width = 120;
+        openPanel.Click += delegate { try { Process.Start(Path.Combine(installDir, "app", "睦子米.exe")); } catch (Exception) { } };
+
         chkLaunch = new CheckBox();
         chkLaunch.Text = "立即打开控制台";
-        chkLaunch.Location = new Point(0, 164);
+        chkLaunch.Location = new Point(0, 400);
         chkLaunch.Width = 300;
         chkLaunch.Checked = true;
         chkLaunch.ForeColor = Ink;
@@ -775,17 +875,45 @@ static class Program
         return p;
     }
 
+    // 跑一次自检（用 NapCat 自带的 node），结果填到完成页
+    static void RunDoctor()
+    {
+        try
+        {
+            string node = Path.Combine(installDir, "NapCat", "node.exe");
+            string js = Path.Combine(installDir, "tools", "doctor.js");
+            if (!File.Exists(node) || !File.Exists(js)) { txtDoctor.Text = "（没有找到 NapCat\\node.exe 或 tools\\doctor.js，跳过自检）"; return; }
+
+            ProcessStartInfo psi = new ProcessStartInfo(node, "\"" + js + "\" --offline");
+            psi.WorkingDirectory = installDir;
+            psi.UseShellExecute = false;
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+            psi.CreateNoWindow = true;
+            psi.StandardOutputEncoding = Encoding.UTF8;
+            using (Process pr = Process.Start(psi))
+            {
+                string o = pr.StandardOutput.ReadToEnd();
+                try { pr.WaitForExit(20000); } catch (Exception) { }
+                string s = o.Trim();
+                if (s.Length == 0) s = "（自检没有输出）";
+                txtDoctor.Text = s;
+            }
+        }
+        catch (Exception ex) { txtDoctor.Text = "自检没跑起来：" + ex.Message; }
+    }
+
     // ---------------- 流程 ----------------
     static void Go(int n)
     {
-        if (n < 0 || n > 7) return;
+        if (n < 0 || n > 8) return;
         step = n;
         for (int i = 0; i < pages.Length; i++) pages[i].Visible = (i == n);
-        btnBack.Enabled = (n >= 1 && n <= 5);
-        btnCancel.Visible = (n < 7);
-        btnNext.Text = n == 5 ? "开始安装" : (n == 7 ? "完成" : "下一步");
-        btnNext.Enabled = (n != 6);
-        if (n == 6) { btnBack.Enabled = false; btnCancel.Visible = false; }
+        btnBack.Enabled = (n >= 1 && n <= 6);
+        btnCancel.Visible = (n < 8);
+        btnNext.Text = n == 6 ? "开始安装" : (n == 8 ? "完成" : "下一步");
+        btnNext.Enabled = (n != 7);
+        if (n == 7) { btnBack.Enabled = false; btnCancel.Visible = false; }
         f.AcceptButton = btnNext;
         try { btnNext.Focus(); } catch (Exception) { }
     }
@@ -838,7 +966,9 @@ static class Program
 
         if (step == 4) { Go(5); return; }
 
-        if (step == 5)
+        if (step == 5) { Go(6); return; }
+
+        if (step == 6)
         {
             // 空间检查
             try
@@ -857,7 +987,7 @@ static class Program
             }
             catch (Exception) { }
 
-            Go(6);
+            Go(7);
             busy = true;
             Thread t = new Thread(Install);
             t.IsBackground = true;
@@ -865,7 +995,7 @@ static class Program
             return;
         }
 
-        if (step == 7)
+        if (step == 8)
         {
             if (chkLaunch != null && chkLaunch.Checked)
             {
@@ -947,6 +1077,12 @@ static class Program
                     i++;
                     if (string.IsNullOrEmpty(e.Name)) continue;
                     string path = e.FullName.Replace('\\', '/');
+
+                    // 组件级过滤（素材库 / 音乐 / 语音 / 生图）
+                    if (path.StartsWith("素材库/音乐/")) { if (!CompOn("music")) { skipped++; continue; } }
+                    else if (path.StartsWith("素材库/")) { if (!CompOn("photos")) { skipped++; continue; } }
+                    else if (path.StartsWith("tts/") || path.StartsWith("asr/")) { if (!CompOn("voice")) { skipped++; continue; } }
+                    else if (path.StartsWith("ComfyUI")) { if (!CompOn("imagegen")) { skipped++; continue; } }
 
                     // 过滤：模型 blob / 知识文件按勾选解压
                     if (path.StartsWith("models/blobs/") && !wantBlobs.Contains(path)) { skipped++; continue; }
@@ -1042,10 +1178,13 @@ static class Program
             int spent = (int)(DateTime.Now - t0).TotalMilliseconds;
             if (spent < 5000) Thread.Sleep(5000 - spent);
 
+            Status("自检中…", 98);
+            try { RunDoctor(); } catch (Exception) { }
+
             Status("完成", 100);
             Log("");
             Log("✔ 安装完成");
-            f.BeginInvoke((MethodInvoker)delegate { busy = false; Go(7); });
+            f.BeginInvoke((MethodInvoker)delegate { busy = false; Go(8); });
         }
         catch (Exception ex)
         {
@@ -1055,7 +1194,7 @@ static class Program
             {
                 busy = false;
                 MessageBox.Show("安装失败：" + ex.Message, "睦子米 安装程序", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                Go(5);
+                Go(6);
             });
         }
     }
