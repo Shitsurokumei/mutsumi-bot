@@ -28,6 +28,8 @@ const CFG_PATH = path.join(BASE, 'config.yaml');
 const LOGFILE = path.join(KNOW_DIR, 'gateway.log');
 const { parseKeywords, matchKeyword } = require(path.join(KNOW_DIR, 'keyword-gate.js'));
 const Models = require(path.join(KNOW_DIR, 'models.js'));
+const Collab = require(path.join(KNOW_DIR, 'collab.js'));
+const collab = Collab.createCollab({ cfg: {}, log: (s) => { try { log(s); } catch (e) {} } });
 // 优先用包内 tools\ffmpeg（九宫格拼图 / 音频转换都靠它）
 try { require(path.join(KNOW_DIR, 'bin.js')).ensurePath(); } catch (e) { /* 没带就退回 PATH */ }
 const STICKY = Models.createSticky(10 * 60 * 1000);   // 切过去 10 分钟内不回切
@@ -98,7 +100,9 @@ function readCfg() {
     smallModelRules: !/small_model_rules:\s*false/.test(chatSec),
     replyPolish: !/reply_polish:\s*false/.test(chatSec),
     voiceEnable: !/voice_enable:\s*false/.test(chatSec),
-    privateEnabled: !/private_enabled:\s*false/.test(txt)
+    privateEnabled: !/private_enabled:\s*false/.test(txt),
+    // 群内多机器人协作（控制台可改）
+    collab: { enabled: false, peers: [], jitterMs: 120, windowMs: 2000, takeoverMs: 2500 }
   };
   applyOverrides(cfg);
   return cfg;
@@ -122,6 +126,8 @@ function applyOverrides(cfg) {
   num('defaults.temperature', 0, 2, v => { cfg.temperature = v; });
   num('defaults.max_tokens', 100, 4000, v => { cfg.maxTokens = Math.round(v); });
   if (typeof o['chat.group_model'] === 'string') cfg.groupModel = o['chat.group_model'].trim();
+  // 群内协作：对端机器人白名单与仲裁参数（控制台「协作」页写入）
+  if (o.collab && typeof o.collab === 'object') cfg.collab = o.collab;
   // 候选链可被覆盖层整段替换：["local:mutsumi-14b", "api:qwen/qwen-plus"]
   if (Array.isArray(o['models.chat.chain'])) cfg.chatChain = Models.parseChainList(o['models.chat.chain']);
   if (Array.isArray(o['models.group.chain'])) cfg.groupChain = Models.parseChainList(o['models.group.chain']);
@@ -954,6 +960,11 @@ wss.on('connection', (ws, req) => {
 
     maybeReloadCfg();      // 面板改过配置/覆盖层的话，这一条就用新值
     let text = extractText(ev);
+    // 多机协作：先记下这条群消息是谁说的（仲裁只认白名单里的对端）
+    const msgAt = Date.now();
+    if (ev.message_type === 'group' && ev.group_id) {
+      try { collab.note(String(ev.group_id), ev.user_id, String(ev.user_id) === String(ev.self_id), msgAt); } catch (e) {}
+    }
     const media = mediaMod ? mediaMod.collectMedia(ev) : { images: [], records: [] };
     if (!text && !media.images.length && !media.records.length) return;
     METRICS.msgs++;
@@ -1103,6 +1114,13 @@ wss.on('connection', (ws, req) => {
 
     // 记下这个人说的原话（每人一份，供以后回忆）
     if (memMod) { try { memMod.addUserNote(ev.user_id, text); } catch (e) {} }
+
+    // 群内多机器人仲裁：只对「指令」生效，闲聊照旧两台各自说
+    if (ev.message_type === 'group' && CFG.collab && CFG.collab.enabled && Collab.isCommand(text)) {
+      collab.setCfg(CFG.collab);
+      const decision = await collab.gate(String(ev.group_id), msgAt);
+      if (decision === 'yield') { log('仲裁：指令让给对端（群 ' + ev.group_id + '）'); return; }
+    }
 
     // 命令优先
     try {

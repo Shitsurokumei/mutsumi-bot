@@ -287,6 +287,43 @@ function start(opts = {}) {
         }
       }
 
+      // ---- 群内多机器人协作 ----
+      if (p === '/api/collab') {
+        const D = { enabled: false, peers: [], jitterMs: 120, windowMs: 2000, takeoverMs: 2500 };
+        if (req.method === 'GET') {
+          const ov = store.overrides() || {};
+          return sendJson(res, 200, { ok: true, collab: Object.assign({}, D, ov.collab || {}) });
+        }
+        if (req.method === 'POST') {
+          const b = await readBody(req);
+          const peers = String(b.peers || '').split(/[，,\s]+/).map(s => s.trim()).filter(Boolean);
+          for (const q of peers) {
+            if (!/^\d{5,12}$/.test(q)) return sendJson(res, 400, { ok: false, error: 'QQ 号格式不对：' + q });
+          }
+          if (new Set(peers).size !== peers.length) return sendJson(res, 400, { ok: false, error: '有重复的 QQ 号' });
+          const uniq = new Set(peers);
+          if (uniq.size > 5) return sendJson(res, 400, { ok: false, error: '最多配 5 个对端' });
+
+          const num = (v, min, max, d) => {
+            const n = Number(v);
+            if (!isFinite(n)) return d;
+            return Math.max(min, Math.min(max, Math.round(n)));
+          };
+          const collab = {
+            enabled: !!b.enabled && peers.length > 0,
+            peers,
+            jitterMs: num(b.jitterMs, 0, 2000, 120),
+            windowMs: num(b.windowMs, 300, 8000, 2000),
+            takeoverMs: num(b.takeoverMs, 500, 15000, 2500),
+          };
+          const ov = store.overrides() || {};
+          ov.collab = collab;
+          store.setOverrides(ov);
+          store.audit({ who: user, ip, action: 'collab', target: 'overrides', detail: JSON.stringify(collab) });
+          return sendJson(res, 200, { ok: true, collab });
+        }
+      }
+
       // ---- 地区表（天气页四级联动）----
       if (p === '/api/region') {
         const u = new URL(req.url, 'http://127.0.0.1');

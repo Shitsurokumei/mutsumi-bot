@@ -71,6 +71,7 @@ function showPage(id) {
     if (id === 'chat') loadChat();
     if (id === 'diag') loadDiag();
     if (id === 'weather') { initWeather(); loadWeatherPage(); }
+    if (id === 'collab') loadCollab();
     if (id === 'stats') loadUsage();
   }
 }
@@ -1481,6 +1482,39 @@ async function wxSearch() {
     });
   } catch (e) { $('#wxSearchResult').innerHTML = '<p class="muted small">搜索失败：' + escapeHtml(e.message) + '</p>'; }
 }
+
+// ---------------- 协作（多机仲裁） ----------------
+async function loadCollab() {
+  try {
+    const j = await fetch('/api/collab').then(r => r.json());
+    const c = (j && j.collab) || {};
+    $('#clEnabled').checked = !!c.enabled;
+    $('#clPeers').value = (c.peers || []).join(', ');
+    if (c.jitterMs !== undefined) $('#clJitter').value = c.jitterMs;
+    if (c.windowMs !== undefined) $('#clWindow').value = c.windowMs;
+    if (c.takeoverMs !== undefined) $('#clTakeover').value = c.takeoverMs;
+    $('#clMsg').textContent = c.enabled ? '已启用' : '未启用';
+  } catch (e) { $('#clMsg').textContent = '读取失败：' + e.message; }
+}
+
+async function saveCollab() {
+  const body = {
+    enabled: $('#clEnabled').checked,
+    peers: $('#clPeers').value.trim(),
+    jitterMs: $('#clJitter').value,
+    windowMs: $('#clWindow').value,
+    takeoverMs: $('#clTakeover').value,
+  };
+  try {
+    const j = await fetch('/api/collab', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }).then(r => r.json());
+    if (!j.ok) throw new Error(j.error || '保存失败');
+    $('#clMsg').textContent = '已保存' + (j.collab.enabled ? '（仲裁已开启）' : '（未启用）');
+  } catch (e) { $('#clMsg').textContent = '保存失败：' + e.message; }
+}
+
+if ($('#clSave')) $('#clSave').addEventListener('click', saveCollab);
 
 $('#diagReload').addEventListener('click', loadDiag);
 $('#diagCopy') && $('#diagCopy').addEventListener('click', async () => {

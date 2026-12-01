@@ -86,6 +86,10 @@
         <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>
         实时日志
       </button>
+      <button class="nav-item" data-group="system" data-page="collab" data-title="协作">
+        <svg viewBox="0 0 24 24"><circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M2 19c0-3 3-5 6-5s6 2 6 5M14 19c0-2 2-4 4-4s4 2 4 4"/></svg>
+        协作
+      </button>
       <button class="nav-item" data-group="system" data-page="weather" data-title="天气">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>
         天气
@@ -307,6 +311,29 @@
           <thead><tr><th>时间</th><th>角色</th><th>内容</th></tr></thead>
           <tbody></tbody>
         </table>
+      </section>
+    </section>
+
+    <!-- 协作 -->
+    <section class="page" id="page-collab">
+      <section class="panel">
+        <h2>群内多机器人协作 <span class="muted small">两台睦子米同群时，同一条指令只让一台执行</span></h2>
+        <div class="toolbar wrap">
+          <label class="muted small"><input type="checkbox" id="clEnabled"> 启用仲裁（只对指令生效，闲聊不管）</label>
+        </div>
+        <p class="muted small">对端机器人 QQ 号（逗号分隔，最多 5 个）</p>
+        <div class="toolbar wrap">
+          <input id="clPeers" placeholder="例如：3549239960" style="flex:1 1 260px">
+        </div>
+        <div class="toolbar wrap">
+          <label class="muted small">本机抖动 <input id="clJitter" type="number" value="120" style="width:90px"> ms</label>
+          <label class="muted small">观察窗口 <input id="clWindow" type="number" value="2000" style="width:90px"> ms</label>
+          <label class="muted small">接管超时 <input id="clTakeover" type="number" value="2500" style="width:90px"> ms</label>
+          <button id="clSave" class="primary">保存</button>
+          <span id="clMsg" class="muted small"></span>
+        </div>
+        <p class="muted small">两台要配不同的「本机抖动」：一台 0–120，另一台 200–320。否则两边会同时判定、同时回复。</p>
+        <p class="muted small">原理：收到指令 → 等一小段抖动 → 看窗口内对端是否已回复 → 回了就让；让了之后等接管超时，对端仍没动静就自己补上。</p>
       </section>
     </section>
 
