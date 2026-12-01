@@ -10,6 +10,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 const ROOT = path.dirname(process.argv[1]);           // JS 所在目录，由 start-bot 传入
 const BASE = process.env.MEMORY_BASE || process.cwd();
@@ -267,11 +268,40 @@ wss.on('connection', (ws, req) => {
   ws.on('error', (e) => log('WS 错误: ' + e.message));
 });
 
+// 出错时同时写到 logs\logger.err.log，doctor 与面板都靠它归因
+function writeErr(line) {
+  try {
+    const dir = path.join(BASE, 'logs');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.appendFileSync(path.join(dir, 'logger.err.log'), '[' + new Date().toISOString() + '] ' + line + '\n', 'utf8');
+  } catch (e) { /* 只读目录就算了 */ }
+}
+
+// 问 Windows 谁占着这个端口（只在报错时调一次，不拖慢启动）
+function ownerOfPort(port) {
+  try {
+    const ps = '$c=Get-NetTCPConnection -LocalPort ' + port + ' -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1;' +
+      ' if($c){ $p=Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue; "$($c.OwningProcess)|$($p.ProcessName)" }';
+    const out = execFileSync('powershell', ['-NoProfile', '-Command', ps], { encoding: 'utf8', timeout: 5000, windowsHide: true }).trim();
+    const parts = out.split('|');
+    return { pid: Number(parts[0]) || 0, name: (parts[1] || '').trim() };
+  } catch (e) { return { pid: 0, name: '' }; }
+}
+
 wss.on('error', (e) => {
   if (e && e.code === 'EADDRINUSE') {
-    log('端口 6701 已被另一个记录器占用：本进程退出，避免同一句话被记两遍');
+    const owner = ownerOfPort(6701);
+    const who = owner.pid ? `（PID ${owner.pid} ${owner.name || '未知进程'}）` : '（查不到占用进程）';
+    const isNode = /node/i.test(owner.name || '');
+    const msg = '端口 6701 已被占用' + who + '，本进程退出，避免同一句话被记两遍。' +
+      (isNode ? '如果是上一次没退干净的记录器，结束它再启动。' : '结束占用进程后重启机器人。');
+    log(msg);
+    writeErr(msg);
     setTimeout(() => process.exit(1), 300);
-  } else log('服务错误: ' + e.message);
+  } else {
+    log('服务错误: ' + e.message);
+    writeErr('服务错误: ' + e.message);
+  }
 });
 
 process.on('SIGINT', () => { log('收到退出信号'); process.exit(0); });

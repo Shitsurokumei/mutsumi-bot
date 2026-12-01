@@ -312,3 +312,15 @@ qqofficial:
   api_base: "https://api.sgroup.qq.com"
   token_url: "https://bots.qq.com/app/getAppAccessToken"
   max_reply_chars: 1800
+
+# ------------------------------------------------------------
+# 模型候选链（2.1.0 起）：本地优先 → API 兜底，缺哪个自动跳过
+#   local:模型名        → 本机 Ollama 装了这个模型才会用
+#   api:服务商/模型名   → 面板 providers 里配了 base_url + api_key 才会用
+# 两个都留空 = 退回老的 model / chat.group_model 单模型行为
+# ------------------------------------------------------------
+models:
+  chat:
+    chain: ["local:mutsumi-14b", "local:mutsumi-9b", "api:qwen/qwen-plus"]
+  group:
+    chain: ["local:mutsumi-9b", "local:mutsumi-14b", "api:qwen/qwen-turbo"]

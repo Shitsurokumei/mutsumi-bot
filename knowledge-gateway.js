@@ -27,6 +27,11 @@ const KNOW_DIR = path.join(BASE, 'knowledge');
 const CFG_PATH = path.join(BASE, 'config.yaml');
 const LOGFILE = path.join(KNOW_DIR, 'gateway.log');
 const { parseKeywords, matchKeyword } = require(path.join(KNOW_DIR, 'keyword-gate.js'));
+const Models = require(path.join(KNOW_DIR, 'models.js'));
+const STICKY = Models.createSticky(10 * 60 * 1000);   // 切过去 10 分钟内不回切
+const UNAVAILABLE = new Map();                        // 模型 → 冷却到期时间
+let LOCAL_MODELS = [];                                // 归一化后的本地模型名
+let localModelsAt = 0;
 let voiceMod = null;
 try { voiceMod = require(path.join(KNOW_DIR, 'voice.js')); } catch (e) { /* 没装 silk-wasm 就不支持语音 */ }
 let mediaMod = null, searchMod = null, reminderMod = null, memMod = null, weatherMod = null;
@@ -86,6 +91,8 @@ function readCfg() {
     groupKeywords: parseKeywords((chatSec.match(/group_keywords:\s*"([^"]*)"/) || [0, ''])[1]),
     // 折中方案：群聊换成轻模型（速度优先），私聊仍用默认 14B
     groupModel: ((chatSec.match(/group_model:\s*"([^"]*)"/) || [0, ''])[1]).replace(/^[^/]+\//, ''),
+    chatChain: parseYamlChain(txt, 'chat'),
+    groupChain: parseYamlChain(txt, 'group'),
     smallModelRules: !/small_model_rules:\s*false/.test(chatSec),
     replyPolish: !/reply_polish:\s*false/.test(chatSec),
     voiceEnable: !/voice_enable:\s*false/.test(chatSec),
@@ -113,6 +120,9 @@ function applyOverrides(cfg) {
   num('defaults.temperature', 0, 2, v => { cfg.temperature = v; });
   num('defaults.max_tokens', 100, 4000, v => { cfg.maxTokens = Math.round(v); });
   if (typeof o['chat.group_model'] === 'string') cfg.groupModel = o['chat.group_model'].trim();
+  // 候选链可被覆盖层整段替换：["local:mutsumi-14b", "api:qwen/qwen-plus"]
+  if (Array.isArray(o['models.chat.chain'])) cfg.chatChain = Models.parseChainList(o['models.chat.chain']);
+  if (Array.isArray(o['models.group.chain'])) cfg.groupChain = Models.parseChainList(o['models.group.chain']);
   // 切换本地/云端模型：写在这里，config.yaml 不动
   if (typeof o['defaults.model'] === 'string') {
     const m = o['defaults.model'].trim();
@@ -277,6 +287,17 @@ const PROVIDER_CATALOG = {
   },
 };
 
+// ---------- 模型候选链（config.yaml → models.chat.chain / models.group.chain） ----------
+// 写法：chain: ["local:mutsumi-14b", "local:mutsumi-9b", "api:qwen/qwen-plus"]
+function parseYamlChain(txt, section) {
+  const i = String(txt || '').indexOf('\nmodels:');
+  if (i < 0) return [];
+  const sec = txt.slice(i);
+  const re = new RegExp('\\n\\s{2}' + section + ':[\\s\\S]{0,400}?chain:\\s*\\[([^\\]]*)\\]');
+  const m = sec.match(re);
+  return m ? Models.parseChainList(m[1]) : [];
+}
+
 function resolveModel(modelStr) {
   let s = String(modelStr || '').trim();
   const cfgProvider = (String(CFG.model || '').match(/^([^/]+)\//) || [, ''])[1];
@@ -289,8 +310,18 @@ function resolveModel(modelStr) {
   const name = i > 0 ? s.slice(i + 1) : s;
   const ov = ovAll[provider] || {};
   const base = ov.base || PROVIDER_BASE[provider] || '';
-  if (provider === 'ollama' || !base) {
+  if (provider === 'ollama') {
     return { provider: 'ollama', model: name, baseUrl: 'http://127.0.0.1:11434/v1', apiKey: '', local: true };
+  }
+  // 没注册过的前缀当作本地模型全名（ Ollama 模型名里可以带 / ）
+  const knownProvider = !!PROVIDER_BASE[provider] || !!ovAll[provider];
+  if (!knownProvider) {
+    return { provider: 'ollama', model: s, baseUrl: 'http://127.0.0.1:11434/v1', apiKey: '', local: true };
+  }
+  if (!base) {
+    const err = new Error('未配置服务商 ' + provider + ' 的 base_url（面板 → API 服务）');
+    err.code = 'PROVIDER_MISCONFIG';
+    throw err;
   }
   let txt = '';
   try { txt = fs.readFileSync(CFG_PATH, 'utf8'); } catch {}
@@ -661,8 +692,9 @@ function callModelRaw(model, system, messages, maxTokens) {
         try {
           const j = JSON.parse(data);
           const m = j.choices && j.choices[0] && j.choices[0].message;
-          if (j.error) return reject(new Error(mm.provider + ': ' + (j.error.message || JSON.stringify(j.error).slice(0, 120))));
-          if (!m) return reject(new Error(mm.provider + ' HTTP ' + res.statusCode + ': ' + (j.message || data.slice(0, 120))));
+          const httpErr = (msg) => { const e = new Error(msg); e.status = res.statusCode; return e; };
+          if (j.error) return reject(httpErr(mm.provider + ': ' + (j.error.message || JSON.stringify(j.error).slice(0, 120))));
+          if (!m) return reject(httpErr(mm.provider + ' HTTP ' + res.statusCode + ': ' + (j.message || data.slice(0, 120))));
           LAST_USAGE = j.usage || null;
           resolve(((m && m.content) || '').trim());
         } catch (e) { reject(new Error('返回解析失败: ' + data.slice(0, 120))); }
@@ -675,14 +707,85 @@ function callModelRaw(model, system, messages, maxTokens) {
   });
 }
 
-// 对外入口：仅在本地 ollama 时才需腾显存
-async function callModel(model, system, messages, maxTokens) {
-  const mm = resolveModel(model);
-  if (mm.provider === 'ollama') await unloadOtherModels(model);
-  LAST_USAGE = null;
-  const out = await callModelRaw(model, system, messages, maxTokens);
-  try { bumpUsage(mm.provider + '/' + mm.model, LAST_USAGE); } catch (e) {}
+// 对外入口：本地模型才需腾显存；失败按错误类型换下一个候选
+async function refreshLocalModels(force) {
+  if (!force && Date.now() - localModelsAt < 30000) return LOCAL_MODELS;
+  try {
+    const list = await listModels();
+    LOCAL_MODELS = (list || []).map(Models.normalizeName);
+    localModelsAt = Date.now();
+  } catch (e) { /* 保留旧值 */ }
+  return LOCAL_MODELS;
+}
+
+function providerConfigured(id) {
+  try {
+    const ovAll = readProviderOverlay() || {};
+    const ov = ovAll[id] || {};
+    const base = ov.base || PROVIDER_BASE[id] || '';
+    let key = ov.key || ov.api_key || '';
+    if (!key) {
+      let txt = '';
+      try { txt = fs.readFileSync(CFG_PATH, 'utf8'); } catch (e) {}
+      const blk = pickProviderBlock(txt, id);
+      key = (blk && blk.key) || '';
+    }
+    return !!(base && key);
+  } catch (e) { return false; }
+}
+
+function chainCandidates() {
+  const chain = [].concat(CFG.chatChain || [], CFG.groupChain || []);
+  return Models.buildCandidates(chain, { localSet: new Set(LOCAL_MODELS), providerConfigured });
+}
+
+async function modelCandidates(primary) {
+  await refreshLocalModels(false);
+  const out = [];
+  const push = (m) => {
+    const n = String(m || '').trim();
+    if (!n) return;
+    if ((UNAVAILABLE.get(n) || 0) > Date.now()) return;
+    if (!out.includes(n)) out.push(n);
+  };
+  if (primary) push(primary);
+  push(STICKY.get('chat'));
+  chainCandidates().forEach(push);
+  if (!out.length && primary) out.push(primary);
   return out;
+}
+
+async function callModel(model, system, messages, maxTokens) {
+  const cands = await modelCandidates(model);
+  let lastErr = null;
+  for (const m of cands) {
+    let mm;
+    try { mm = resolveModel(m); } catch (e) { lastErr = e; continue; }
+    if (mm.local) await unloadOtherModels(m);
+    LAST_USAGE = null;
+    const run = async () => {
+      const out = await callModelRaw(m, system, messages, maxTokens);
+      try { bumpUsage(mm.provider + '/' + mm.model, LAST_USAGE); } catch (e) {}
+      STICKY.set('chat', m);
+      return out;
+    };
+    try {
+      const out = await run();
+      if (m !== model) log('模型切换：' + model + ' → ' + m + '（上一个不可用）');
+      return out;
+    } catch (e) {
+      lastErr = e;
+      const c = Models.classifyError(e);
+      log('模型 ' + m + ' 失败（' + c.kind + '）：' + String(e.message || e).slice(0, 100));
+      if (c.disable) UNAVAILABLE.set(m, Date.now() + 24 * 3600 * 1000);
+      else if (c.cooldownMs) UNAVAILABLE.set(m, Date.now() + c.cooldownMs);
+      if (c.retry) {
+        try { return await run(); }
+        catch (e2) { lastErr = e2; log('重试仍失败：' + String(e2.message || e2).slice(0, 80)); }
+      }
+    }
+  }
+  throw lastErr || new Error('没有可用模型：本地没有对话模型，且未配置可用的 API');
 }
 
 function listModels() {
@@ -816,6 +919,13 @@ function loadWs() {
 const WS = loadWs();
 const wss = new WS.Server({ port: CFG.port, host: '127.0.0.1' });
 log(`知识网关已启动 ws://127.0.0.1:${CFG.port}${CFG.wsPath}  模型=${defaultModel}  模块=${MODULES.length}组`);
+
+// 启动即探测：本地装了哪些模型、候选链能走到哪一步（缺 14B 时这里会直接显示落到 9B）
+refreshLocalModels(true).then(() => {
+  const chain = chainCandidates();
+  log('模型可用性：本地 ' + (LOCAL_MODELS.length ? LOCAL_MODELS.join(', ') : '无对话模型') +
+      ' ｜候选链 ' + (chain.length ? chain.join(' → ') : '空（没有本地模型，也没配 API）'));
+}).catch(() => {});
 
 wss.on('error', e => {
   if (e && e.code === 'EADDRINUSE') {
@@ -1116,7 +1226,7 @@ wss.on('connection', (ws, req) => {
 
     const model = s.model || (ev.message_type === 'group' && CFG.groupModel ? CFG.groupModel : defaultModel);
     // 换成非默认模型时，追加一段格式硬要求（实测小模型不追加会写成一大段）
-    if (CFG.smallModelRules && model !== defaultModel) system += '\n\n' + SMALL_MODEL_RULES;
+    if (CFG.smallModelRules && Models.isSmallModel(model)) system += '\n\n' + SMALL_MODEL_RULES;
     log(`收到[${ev.message_type}] ${ev.user_id}: ${text.slice(0, 30)}｜模型=${model}｜模块=${mods.map(m => m.file).join(',') || '无'}｜提示词=${system.length}｜历史=${msgs.length}条/${hist.used}字`);
 
     running++;
@@ -1167,7 +1277,7 @@ wss.on('connection', (ws, req) => {
     }
 
     // 小模型容易只回一句：太短就带着要求重试一次（9B 一次不到 1 秒，代价很小）
-    if (CFG.smallModelRules && model !== defaultModel && answer.replace(/\s/g, '').length < 45) {
+    if (CFG.smallModelRules && Models.isSmallModel(model) && answer.replace(/\s/g, '').length < 45) {
       try {
         const longer = finalizeReply(await callModel(model,
           system + '\n\n【这次太短了】重新回答：写满 80 字以上，2~4 段，动作夹在台词之间。', msgs), text);
@@ -1673,6 +1783,16 @@ http.createServer((req, res) => {
     res.end(b);
   };
   if (!internalToken || req.headers['x-panel-token'] !== internalToken) return send(401, { ok: false });
+  // 自检：控制台诊断页直接读这个，命令行也能跑 node tools/doctor.js
+  if (req.url.startsWith('/doctor')) {
+    let doc;
+    try { doc = require(path.join(BASE, 'tools', 'doctor.js')); }
+    catch (e) { return send(500, { ok: false, error: '自检模块缺失：' + e.message }); }
+    doc.runAll({ offline: /[?&]offline=1/.test(req.url) })
+      .then(r => send(200, { ok: true, result: r }))
+      .catch(e => send(500, { ok: false, error: e.message }));
+    return;
+  }
   if (req.url.startsWith('/status')) {
     try { return send(200, { ok: true, status: panelStatus() }); }
     catch (e) { return send(500, { ok: false, error: e.message }); }

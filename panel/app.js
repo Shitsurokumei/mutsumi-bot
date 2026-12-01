@@ -722,6 +722,31 @@ async function loadDiag() {
     box.innerHTML = Object.keys(d.ports || {}).map(k =>
       '<div class="diag-item ' + (d.ports[k] ? 'ok' : 'bad') + '"><b>' + (PORT_LABEL[k] || k) +
       '</b><span>' + (d.ports[k] ? '在线' : '未响应') + '</span></div>').join('');
+
+    // 自检明细：每条都有「为什么」和「怎么办」
+    const doc = d.doctor;
+    const cards = $('#diagCards');
+    if (cards) {
+      if (doc && Array.isArray(doc.items) && doc.items.length) {
+        const order = { blocker: 0, error: 1, warn: 2, ok: 3 };
+        const items = doc.items.slice().sort((a, b) => (order[a.level] ?? 9) - (order[b.level] ?? 9));
+        cards.innerHTML = items.map(it =>
+          '<div class="diag-card ' + escapeHtml(it.level || 'warn') + '">' +
+            '<h4><i class="dot"></i>' + escapeHtml(it.title || '') + '</h4>' +
+            '<p>' + escapeHtml(it.detail || '') + '</p>' +
+            (it.action ? '<div class="act">→ ' + escapeHtml(it.action) + '</div>' : '') +
+          '</div>').join('');
+        const s = doc.summary || {};
+        $('#diagMsg').textContent = (s.blocker ? '✗ 跑不起来' : s.error ? '✗ 有功能坏了' : '✓ 正常') +
+          '（致命 ' + (s.blocker || 0) + ' / 错误 ' + (s.error || 0) + ' / 提醒 ' + (s.warn || 0) + ' / 正常 ' + (s.ok || 0) + '）' +
+          ' · ' + new Date().toLocaleTimeString('zh-CN');
+        window.__diagReport = buildDiagReport(doc, d);
+      } else {
+        cards.innerHTML = '';
+        $('#diagMsg').textContent = '检查完成（网关未启动，没有自检明细）';
+      }
+    }
+
     const bits = [];
     if (d.gateway) bits.push('QQ ' + (d.gateway.online ? '已连接（' + d.gateway.conns + '）' : '未连接') + '，模型 ' + d.gateway.model + '，错误 ' + d.gateway.errors);
     if (d.models && d.models.length) bits.push('显存中的模型：' + d.models.map(m => m.name + ' ' + m.vramMB + 'MB').join('、'));
@@ -729,8 +754,21 @@ async function loadDiag() {
     if (d.disk) bits.push('磁盘剩余 ' + d.disk.freeGB + ' / ' + d.disk.totalGB + ' GB');
     bits.push('面板进程 ' + d.panelMemMB + ' MB，Node ' + d.node);
     $('#diagInfo').textContent = bits.join('｜');
-    $('#diagMsg').textContent = '检查完成 ' + new Date().toLocaleTimeString('zh-CN');
   } catch (e) { $('#diagMsg').textContent = '检查失败：' + e.message; }
+}
+
+// 把自检结果拼成一段可复制的文字（脱敏：不带 key）
+function buildDiagReport(doc, d) {
+  const lines = ['睦子米 诊断报告 ' + new Date().toLocaleString('zh-CN'),
+    '版本 ' + (doc.version || '?') + '  目录 ' + (doc.root || ''),
+    '结论 ' + JSON.stringify(doc.summary || {}), ''];
+  for (const it of (doc.items || [])) {
+    lines.push('[' + it.level + '] ' + it.title);
+    lines.push('  ' + (it.detail || ''));
+    if (it.action) lines.push('  → ' + it.action);
+  }
+  if (d && d.ports) lines.push('', '端口：' + Object.keys(d.ports).map(k => (PORT_LABEL[k] || k) + (d.ports[k] ? '✓' : '✗')).join(' '));
+  return lines.join('\n');
 }
 
 async function ttsPlay() {
@@ -1320,6 +1358,12 @@ $('#chatReload').addEventListener('click', loadChat);
 $('#chatFilter').addEventListener('input', renderChat);
 
 $('#diagReload').addEventListener('click', loadDiag);
+$('#diagCopy') && $('#diagCopy').addEventListener('click', async () => {
+  const text = window.__diagReport || '';
+  if (!text) { alert('先点『重新检查』'); return; }
+  try { await navigator.clipboard.writeText(text); alert('诊断报告已复制'); }
+  catch (e) { window.prompt('复制下面这段：', text); }
+});
 $('#diagRestartNapcat').addEventListener('click', async () => {
   if (!confirm('重启 NapCat？会先断开当前连接；如果需要扫码，二维码在「QQ 连接」页。')) return;
   $('#diagMsg').textContent = '正在重启…';

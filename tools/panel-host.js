@@ -443,7 +443,14 @@ async function diag() {
   } catch (e) {}
   let gs = null;
   try { gs = (await gw('GET', '/status', null, 3000)).status; } catch (e) {}
-  return { ports: up, portNumbers: ports, disk, models, gateway: gs, node: process.version, panelMemMB: Math.round(process.memoryUsage().rss / 1048576) };
+  // 自检明细：网关在就跑网关的；网关死了就本地跑一遍，照样能说清「为什么」
+  let doctor = null;
+  try { doctor = (await gw('GET', '/doctor', null, 20000)).result; }
+  catch (e) {
+    try { doctor = await require(path.join(ROOT, 'tools', 'doctor.js')).runAll({}); }
+    catch (e2) { doctor = null; }
+  }
+  return { ports: up, portNumbers: ports, disk, models, gateway: gs, doctor, node: process.version, panelMemMB: Math.round(process.memoryUsage().rss / 1048576) };
 }
 
 function spawnNapcat() {
