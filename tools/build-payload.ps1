@@ -260,7 +260,7 @@ foreach ($k in @('models-base','models-14b')) {
   $compOut += [pscustomobject]@{
     id = $k; label = $label
     desc = if ($k -eq 'models-base') { '默认勾选；只装这一组也能跑（9B 回复 + 识图 + 记忆）' } else { '质量更好但占 9.8 GB 显存；与 9B 共用底模' }
-    defaultOn = ($k -eq 'models-base')
+    defaultOn = $true   # 方案 C：全部进包，默认全勾
     fileCount = $a.files
     sizeMB = [math]::Round($a.bytes / 1MB, 1)
   }
