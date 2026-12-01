@@ -12,6 +12,9 @@ const http = require('http');
 const crypto = require('crypto');
 const os = require('os');
 const store = require(path.join(__dirname, 'panel-store.js'));
+const region = require(path.join(__dirname, 'region.js'));
+let weatherMod = null;
+try { weatherMod = require(path.join(__dirname, 'weather.js')); } catch (e) { /* 无天气模块 */ }
 
 const ROOT = path.join(__dirname, '..');
 const UI = path.join(ROOT, 'panel');
@@ -281,6 +284,65 @@ function start(opts = {}) {
           store.setOverrides(merged);
           store.audit({ who: user, ip, action: 'overrides', target: 'config', detail: JSON.stringify(merged) });
           return sendJson(res, 200, { ok: true, overrides: merged });
+        }
+      }
+
+      // ---- 地区表（天气页四级联动）----
+      if (p === '/api/region') {
+        const u = new URL(req.url, 'http://127.0.0.1');
+        const country = u.searchParams.get('country') === 'jp' ? region.COUNTRY_JP : region.COUNTRY_CN;
+        const level = u.searchParams.get('level') || 'top';
+        const top = u.searchParams.get('top') || '';
+        const second = u.searchParams.get('second') || '';
+        let list = [];
+        try {
+          if (level === 'top') list = region.topLevel(country);
+          else if (level === 'second') list = region.secondLevel(country, top);
+          else list = region.thirdLevel(country, top, second);
+        } catch (e) { list = []; }
+        return sendJson(res, 200, { ok: true, country, level, list });
+      }
+
+      if (p === '/api/region/search') {
+        const u = new URL(req.url, 'http://127.0.0.1');
+        const q = u.searchParams.get('q') || '';
+        const c = u.searchParams.get('country');
+        const opts = { limit: 20 };
+        if (c === 'jp') opts.country = region.COUNTRY_JP;
+        else if (c === 'cn') opts.country = region.COUNTRY_CN;
+        let list = [];
+        try { list = region.search(q, opts); } catch (e) { list = []; }
+        return sendJson(res, 200, { ok: true, result: list });
+      }
+
+      // 存默认地区（写 overrides.json，不动 config.yaml）
+      if (p === '/api/weather/default' && req.method === 'POST') {
+        const b = await readBody(req);
+        const r = {
+          country: String(b.country || region.COUNTRY_CN).trim(),
+          top: String(b.top || '').trim(),
+          second: String(b.second || '').trim(),
+          third: String(b.third || '').trim(),
+          label: String(b.label || '').trim(),
+        };
+        if (!r.label) return sendJson(res, 400, { ok: false, error: '地区不能为空' });
+        const prev = store.overrides() || {};
+        prev['weather.region'] = r;
+        store.setOverrides(prev);
+        store.audit({ who: user, ip, action: 'weather.region', target: r.label, detail: JSON.stringify(r) });
+        return sendJson(res, 200, { ok: true, region: r });
+      }
+
+      // 预览：当前地区现在的天气（走 Open-Meteo，最多 8 秒）
+      if (p === '/api/weather/preview') {
+        const u = new URL(req.url, 'http://127.0.0.1');
+        const label = u.searchParams.get('label') || '';
+        if (!weatherMod || !label) return sendJson(res, 200, { ok: false, error: '没有天气模块或地区为空' });
+        try {
+          const w = await weatherMod.fetchWeather(label);
+          return sendJson(res, 200, { ok: true, weather: w, text: weatherMod.formatForModel(w) });
+        } catch (e) {
+          return sendJson(res, 200, { ok: false, error: e.message });
         }
       }
 

@@ -86,6 +86,10 @@
         <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>
         实时日志
       </button>
+      <button class="nav-item" data-group="system" data-page="weather" data-title="天气">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>
+        天气
+      </button>
       <button class="nav-item" data-group="system" data-page="stats" data-title="统计 / 用量">
         <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
         统计 / 用量
@@ -303,6 +307,37 @@
           <thead><tr><th>时间</th><th>角色</th><th>内容</th></tr></thead>
           <tbody></tbody>
         </table>
+      </section>
+    </section>
+
+    <!-- 天气 -->
+    <section class="page" id="page-weather">
+      <section class="panel">
+        <h2>默认天气地区 <span class="muted small">群里没说城市时，用这里</span></h2>
+        <div class="toolbar wrap">
+          <select id="wxCountry" style="flex:0 0 160px">
+            <option value="cn">中国</option>
+            <option value="jp">睦子米的世界（日本）</option>
+          </select>
+          <select id="wxTop" style="flex:1 1 160px"></select>
+          <select id="wxSecond" style="flex:1 1 160px"></select>
+          <select id="wxThird" style="flex:1 1 160px"></select>
+        </div>
+        <div class="toolbar wrap">
+          <button id="wxSave" class="primary">保存为默认</button>
+          <button id="wxPreview" class="ghost">看看现在天气</button>
+          <span id="wxMsg" class="muted small"></span>
+        </div>
+        <pre id="wxResult" class="muted small" style="white-space:pre-wrap;line-height:1.6"></pre>
+      </section>
+
+      <section class="panel">
+        <h2>搜地区 <span class="muted small">中国到区县，日本到市区町村</span></h2>
+        <div class="toolbar wrap">
+          <input id="wxSearch" placeholder="比如：余杭 / 新宿 / 西湖" style="flex:1 1 220px">
+          <button id="wxSearchGo" class="ghost">搜索</button>
+        </div>
+        <div id="wxSearchResult" class="diag-grid"></div>
       </section>
     </section>
 

@@ -8,6 +8,7 @@ const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
 const CONFIG = path.join(ROOT, 'config.yaml');
+const OVERRIDES = path.join(ROOT, 'panel-data', 'overrides.json');
 
 // WMO 天气代码 → 中文
 const CODE = {
@@ -36,6 +37,18 @@ function pmLevel(pm) {
 }
 
 function readConfigCity() {
+  // 1) 控制台「天气页」选的地区优先（overrides.json 里的 weather.region.label）
+  try {
+    const ov = JSON.parse(fs.readFileSync(OVERRIDES, 'utf8'));
+    const r = ov && ov['weather.region'];
+    if (r && typeof r === 'object') {
+      const lab = String(r.label || '').trim();
+      if (lab) return lab;
+      const parts = [r.top, r.second, r.third].filter(Boolean).join('');
+      if (parts) return parts;
+    }
+  } catch (e) { /* 没设过 */ }
+  // 2) 回落到 config.yaml 的 weather_city
   try {
     const txt = fs.readFileSync(CONFIG, 'utf8');
     const m = txt.match(/weather_city:\s*"([^"]*)"/);

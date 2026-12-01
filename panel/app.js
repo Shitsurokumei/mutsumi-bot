@@ -70,6 +70,7 @@ function showPage(id) {
     if (id === 'remind') { loadReminders(); loadRmContacts(); }
     if (id === 'chat') loadChat();
     if (id === 'diag') loadDiag();
+    if (id === 'weather') { initWeather(); loadWeatherPage(); }
     if (id === 'stats') loadUsage();
   }
 }
@@ -1356,6 +1357,130 @@ $('#rmTable').addEventListener('click', async e => {
 
 $('#chatReload').addEventListener('click', loadChat);
 $('#chatFilter').addEventListener('input', renderChat);
+
+// ---------------- 天气：地区四级联动 ----------------
+const wxState = { country: 'cn', top: '', second: '', third: '' };
+let wxBound = false;
+
+async function wxList(country, level, top, second) {
+  const q = new URLSearchParams({ country, level });
+  if (top) q.set('top', top);
+  if (second) q.set('second', second);
+  const j = await fetch('/api/region?' + q.toString()).then(r => r.json());
+  return (j && j.list) || [];
+}
+
+function wxFill(sel, items, ph, keep) {
+  if (!sel) return;
+  sel.innerHTML = '<option value="">' + ph + '</option>' +
+    items.map(x => '<option' + (x === keep ? ' selected' : '') + '>' + escapeHtml(x) + '</option>').join('');
+}
+
+function wxLabel() {
+  const s = wxState;
+  if (s.country === 'jp') return s.third || s.top || '';
+  const parts = [s.top, s.second, s.third].filter(Boolean);
+  const out = [];
+  parts.forEach(p => { if (out[out.length - 1] !== p) out.push(p); });
+  return out.join('');
+}
+
+async function loadWeatherPage() {
+  const c = ($('#wxCountry') && $('#wxCountry').value) || 'cn';
+  wxState.country = c;
+  $('#wxMsg').textContent = '加载中…';
+  const tops = await wxList(c, 'top');
+  wxFill($('#wxTop'), tops, '省 / 都道府县', wxState.top);
+  if (!wxState.top || tops.indexOf(wxState.top) < 0) wxState.top = tops[0] || '';
+  wxFill($('#wxTop'), tops, '省 / 都道府县', wxState.top);
+  await wxLoadSecond();
+  $('#wxMsg').textContent = '共 ' + tops.length + ' 个一级地区，已选：' + (wxLabel() || '（未选）');
+}
+
+async function wxLoadSecond() {
+  const list = await wxList(wxState.country, 'second', wxState.top);
+  if (!wxState.second || list.indexOf(wxState.second) < 0) wxState.second = list[0] || '';
+  wxFill($('#wxSecond'), list, '市 / 区域', wxState.second);
+  await wxLoadThird();
+}
+
+async function wxLoadThird() {
+  const list = await wxList(wxState.country, 'third', wxState.top, wxState.second);
+  if (list.indexOf(wxState.third) < 0) wxState.third = '';
+  wxFill($('#wxThird'), list, '区 / 市区町村', wxState.third);
+}
+
+function initWeather() {
+  if (wxBound) return;
+  wxBound = true;
+  $('#wxCountry').addEventListener('change', () => {
+    wxState.country = $('#wxCountry').value;
+    wxState.top = ''; wxState.second = ''; wxState.third = '';
+    loadWeatherPage();
+  });
+  $('#wxTop').addEventListener('change', () => {
+    wxState.top = $('#wxTop').value; wxState.second = ''; wxState.third = '';
+    wxLoadSecond();
+  });
+  $('#wxSecond').addEventListener('change', () => {
+    wxState.second = $('#wxSecond').value; wxState.third = '';
+    wxLoadThird();
+  });
+  $('#wxThird').addEventListener('change', () => { wxState.third = $('#wxThird').value; });
+  $('#wxSave').addEventListener('click', wxSave);
+  $('#wxPreview').addEventListener('click', wxPreview);
+  $('#wxSearchGo').addEventListener('click', wxSearch);
+  $('#wxSearch').addEventListener('keydown', e => { if (e.key === 'Enter') wxSearch(); });
+}
+
+async function wxSave() {
+  const label = wxLabel();
+  if (!label) { $('#wxMsg').textContent = '先把地区选完整'; return; }
+  try {
+    const body = {
+      country: wxState.country === 'jp' ? '日本' : '中国',
+      top: wxState.top, second: wxState.second, third: wxState.third, label,
+    };
+    const j = await fetch('/api/weather/default', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }).then(r => r.json());
+    if (!j.ok) throw new Error(j.error || '保存失败');
+    $('#wxMsg').textContent = '已保存为默认：' + label;
+  } catch (e) { $('#wxMsg').textContent = '保存失败：' + e.message; }
+}
+
+async function wxPreview() {
+  const label = wxLabel();
+  if (!label) return;
+  $('#wxResult').textContent = '查询中（最多 8 秒）…';
+  try {
+    const j = await fetch('/api/weather/preview?label=' + encodeURIComponent(label)).then(r => r.json());
+    $('#wxResult').textContent = j.ok ? j.text : ('查不到：' + (j.error || '未知原因'));
+  } catch (e) { $('#wxResult').textContent = '出错了：' + e.message; }
+}
+
+async function wxSearch() {
+  const q = $('#wxSearch').value.trim();
+  if (!q) return;
+  $('#wxSearchResult').innerHTML = '<p class="muted small">搜索中…</p>';
+  try {
+    const j = await fetch('/api/region/search?q=' + encodeURIComponent(q)).then(r => r.json());
+    const list = (j && j.result) || [];
+    if (!list.length) { $('#wxSearchResult').innerHTML = '<p class="muted small">没找到，试试只写区名</p>'; return; }
+    $('#wxSearchResult').innerHTML = list.map((x, i) =>
+      '<button class="ghost" data-i="' + i + '" style="text-align:left">' + escapeHtml(x.label) + ' · ' + escapeHtml(x.country) + '</button>').join('');
+    $('#wxSearchResult').querySelectorAll('button').forEach(b => {
+      b.addEventListener('click', async () => {
+        const x = list[Number(b.dataset.i)];
+        wxState.country = x.country === '日本' ? 'jp' : 'cn';
+        wxState.top = x.top; wxState.second = x.second; wxState.third = x.third;
+        $('#wxCountry').value = wxState.country;
+        await loadWeatherPage();
+        $('#wxMsg').textContent = '已定位到：' + x.label + '（点「保存为默认」生效）';
+      });
+    });
+  } catch (e) { $('#wxSearchResult').innerHTML = '<p class="muted small">搜索失败：' + escapeHtml(e.message) + '</p>'; }
+}
 
 $('#diagReload').addEventListener('click', loadDiag);
 $('#diagCopy') && $('#diagCopy').addEventListener('click', async () => {
