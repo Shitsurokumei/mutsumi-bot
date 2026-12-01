@@ -1247,7 +1247,6 @@ static class Program
                     if (path.StartsWith("素材库/音乐/")) { if (!CompOn("music")) { skipped++; continue; } }
                     else if (path.StartsWith("素材库/")) { if (!CompOn("photos")) { skipped++; continue; } }
                     else if (path.StartsWith("tts/") || path.StartsWith("asr/")) { if (!CompOn("voice")) { skipped++; continue; } }
-                    else if (path.StartsWith("ComfyUI")) { if (!CompOn("imagegen")) { skipped++; continue; } }
 
                     // 过滤：模型 blob / 知识文件按勾选解压
                     if (path.StartsWith("models/blobs/") && !wantBlobs.Contains(path)) { skipped++; continue; }

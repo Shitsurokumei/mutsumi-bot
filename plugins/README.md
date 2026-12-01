@@ -6,7 +6,6 @@
 | 插件 | 文件 | 主要触发 | 一句话 |
 |---|---|---|---|
 | 发图 | `image-send.js` | `/img`、`发张图`、`发图，<角色>` | 本地图库优先，没有才联网找；指定角色/关键字先列 10 张候选 |
-| 生图 | `image-gen.js` | `画一张…`、`/draw …` | 云端 API 或本地 ComfyUI |
 | 发歌 | `music-send.js` | `音乐`、`来首歌`、`音乐 <曲名>` | 曲库 → 联网下载夹 → B 站 |
 | 语音 | `..\knowledge\voice.js`（网关内置） | `（语音）内容` | 日语语音条（整段念完，长回复拆成多条） |
 
@@ -58,67 +57,11 @@
 
 ---
 
-## 2. 生图 · image-gen.js
+## 2. 生图（已移除）
 
-### 触发
+生图功能与 `image-gen.js` 已在 2.1.0 移除（本地显存吃紧、云 API 又不符合“不用云”的要求）。
 
-```
-/draw 夕陽下的海邊，動畫風格
-画一张雨天的咖啡馆
-帮我画一个白发的吉他少女
-生成一张赛博朋克风格的东京夜景的图
-```
-
-命中后先回一句「……画好了」，再发图。中文提示词会先自动翻成英文标签。
-
-### 后端选择（`image-gen.json` 的 `provider`）
-
-| provider | 说明 | 需要 |
-|---|---|---|
-| `none` | 关闭 | — |
-| `siliconflow` | 硅基流动，Kwai-Kolors 等，国内可直连 | apiKey |
-| `zhipu` | 智谱 cogview-3-flash，有免费额度 | apiKey |
-| `openai` | DALL·E / gpt-image | apiKey（国内需代理） |
-| `comfyui` | 本地 ComfyUI | 本机跑着 ComfyUI（默认 127.0.0.1:8188） |
-
-改完重启机器人（`停止` → `启动`）。
-
-### 本地 ComfyUI（本机已装好）
-
-位置 `M:\ComfyUI_windows_portable`（4.4 GB，含内嵌 Python 与 torch）
-模型 `ComfyUI\models\checkpoints\v1-5-pruned-emaonly.safetensors`（4.1 GB，SD 1.5）
-
-```json
-"provider": "comfyui",
-"comfyui": { "baseUrl": "http://127.0.0.1:8188", "root": "M:\\ComfyUI_windows_portable" }
-```
-
-**显存怎么分配（关键）**：12 GB 装不下「10 GB 对话模型 + ComfyUI」，所以插件按需启停：
-
-```
-收到画图请求
-  → 8188 没监听就启动 ComfyUI（约 20 秒）
-  → 让 Ollama 卸载对话模型（POST /api/generate keep_alive:0）
-  → 提交工作流、等待出图
-  → /free 释放 ComfyUI 模型 → taskkill 关掉 ComfyUI
-  → 交还显存，下一条聊天能正常加载模型
-```
-
-| 步骤 | 耗时 |
-|---|---|
-| 出图（含启动 ComfyUI） | 约 41 秒 |
-| 出图后第一条聊天 | 约 23 秒（要重新加载模型） |
-| 之后的聊天 | 恢复 6~8 秒 |
-
-调试时手动开 `run_nvidia_gpu.bat` 即可，**调试完记得关掉**，否则聊天会因显存不足失败。
-
-### 其他
-
-- 冷却默认 20 秒；失败只回一句人设内的话，不影响正常聊天
-- 只在 `backend.txt = gateway` 时生效
-- 换更好的模型可上 SDXL / SDXL-Turbo（约 6.5 GB，本机 12 GB 偏紧）
-
----
+需要时可以把 `_备份\生图移除-20261201\image-gen.js` 放回 `plugins\` 并重启，同时恢复 `image-gen.json`。
 
 ## 3. 发歌 · music-send.js
 

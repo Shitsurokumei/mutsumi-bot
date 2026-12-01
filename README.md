@@ -17,7 +17,7 @@
 | **记忆** | 每人一份「小本子」+ 语义检索（bge-m3），可查可改可删；另有主号私聊对话存档 |
 | **语音** | GPT-SoVITS 合成日语语音，按句切分、silk 发送，文字与语音一起到 |
 | **识图 / 搜索 / 天气** | minicpm-v 看图；联网搜索（必应优先，百度兜底）；天气直连 Open-Meteo |
-| **插件** | 生图（ComfyUI）、发图（素材库 + 联网 3×3 九宫格、回数字选图、换一批）、发歌（曲库 + silk） |
+| **插件** | 发图（素材库 + 联网 3×3 九宫格、回数字选图、换一批）、发歌（曲库 + silk）。生图已在 2.1.0 移除 |
 | **控制台** | 独立窗口程序（WebView2），侧边栏 15 个页面：概览 / QQ 连接 / 操作台 / API 服务 / 搜索记录 / 记忆库 / 对话存档 / 提醒 / 人格与知识 / 插件 / 抓图音乐 / 运行参数 / 日志 / 统计用量 / 诊断 |
 | **安装器** | 六步向导：选目录 → 逐项选模型（显示用途 / 磁盘 / 显存）→ 选世界观 → 安装 |
 
@@ -91,7 +91,7 @@ NapCat 的 OneBot WebSocket 指向 `ws://127.0.0.1:6700/onebot`，token 与 `con
 knowledge-gateway.js      网关主程序（对话 / 插件 / 提醒 / 内部接口）
 memory-logger.js          记忆记录器（主号私聊存档）
 knowledge/                提示词与知识库（core.md、bands/、web.js、panel.js…）
-plugins/                  插件：image-gen / image-send / music-send
+plugins/                  插件：image-send / music-send
 panel/                    控制台前端（原生 JS，无框架）
 tools/                    启动器、面板宿主、ASR、看门狗、抓图等脚本
 app/_build/               控制台窗口程序与安装器的 C# 源码

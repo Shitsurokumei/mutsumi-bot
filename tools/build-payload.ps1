@@ -29,7 +29,6 @@ $COMPONENTS = [ordered]@{
   photos  = @{ label = '素材图库';      desc = '素材库图片（个人 / 合影 / 表情包 / 若叶睦）'; defaultOn = $true }
   music   = @{ label = '音乐包';       desc = '素材库\音乐（MyGO!!!!! / Ave Mujica，49 首，仅熟人分发）'; defaultOn = $true }
   voice   = @{ label = '语音包';       desc = 'TTS(GPT-SoVITS) + ASR(faster-whisper) 运行时与权重'; defaultOn = $true }
-  imagegen= @{ label = '生图包';       desc = 'ComfyUI + SD1.5/Turbo 底模（约 3 GB，和 9B 可共存）'; defaultOn = $true }
 }
 
 $MODEL_INFO = [ordered]@{
@@ -151,16 +150,7 @@ foreach ($d in 'tts','asr') {
   AddDir (Join-Path $src $d) $d 'voice'
 }
 
-# ---------------- 7) imagegen：ComfyUI ----------------
-foreach ($d in 'ComfyUI_windows_portable','ComfyUI') {
-  AddDir (Join-Path $src $d) $d 'imagegen' '\\models\\(checkpoints|loras)\\'
-}
-# ComfyUI 的底模单独放进 imagegen/models（避免 portable 里嵌套路径冲突）
-foreach ($sub in 'checkpoints','loras') {
-  AddDir (Join-Path $src ("ComfyUI_windows_portable\ComfyUI\models\" + $sub)) ('ComfyUI/models/' + $sub) 'imagegen'
-}
-
-# ---------------- 8) 模型 ----------------
+# ---------------- 7) 模型 ----------------
 $models = @()
 $seenModelId = @{}
 foreach ($dir in @('manifests-v2','manifests')) {

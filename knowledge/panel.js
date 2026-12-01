@@ -287,7 +287,7 @@ function start(opts = {}) {
         }
       }
 
-      // ---- 失败归因（搜索 / 搜歌 / TTS / 模型 / 生图）----
+      // ---- 失败归因（搜索 / 搜歌 / TTS / 模型）----
       if (p === '/api/faults') {
         let fm = null;
         try { fm = require(path.join(__dirname, 'faults.js')); } catch (e) {}
