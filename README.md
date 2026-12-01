@@ -61,6 +61,7 @@
 # 2. 取代码
 git clone <repo-url> mutsumi
 cd mutsumi
+npm install                                 # 装依赖 silk-wasm、ws（ws 不再从 NapCat 借）
 # 3. 配置
 Copy-Item config.example.yaml config.yaml   # 填 API Key / OneBot token
 # 4. 拉起

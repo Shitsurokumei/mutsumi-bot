@@ -37,7 +37,22 @@ const MEM_DIR = resolveMemDir();
 const TRANSCRIPT = path.join(MEM_DIR, 'transcript.jsonl');
 const LOGFILE = path.join(MEM_DIR, 'logger.log');
 
-const WS_PATH = require(path.join(BASE, 'NapCat', 'napcat', 'node_modules', 'ws'));
+// ws 依赖解析：与 knowledge-gateway.js 保持同一套回退链（包里可能没有 NapCat）
+function loadWs() {
+  const cands = [
+    path.join(BASE, 'node_modules', 'ws'),
+    path.join(BASE, 'NapCat', 'napcat', 'node_modules', 'ws'),
+    path.join(BASE, 'NapCat', 'node_modules', 'ws'),
+    path.join(path.dirname(process.execPath), 'node_modules', 'ws'),
+    'ws',
+  ];
+  const tried = [];
+  for (const c of cands) {
+    try { return require(c); } catch (e) { tried.push(c); }
+  }
+  throw new Error('缺少 ws 模块，已尝试：' + tried.join(' | '));
+}
+const WS_PATH = loadWs();
 const PORT = 6701;
 
 // 主号 QQ：优先环境变量，其次 main-qq.txt；没配置就不记录任何私聊

@@ -797,7 +797,23 @@ async function handleCommand(ws, ev, text, s) {
 }
 
 // ---------------- WebSocket 服务 ----------------
-const WS = require(path.join(BASE, 'NapCat', 'napcat', 'node_modules', 'ws'));
+// ws 依赖解析（回退链）：安装目录\node_modules\ws  >  NapCat\napcat\node_modules\ws  >  NapCat\node_modules\ws  >  node.exe 同目录  >  常规解析
+// 2.0.2 的包里没有 NapCat，所以不能写死 NapCat 路径，否则整台网关起不来
+function loadWs() {
+  const cands = [
+    path.join(BASE, 'node_modules', 'ws'),
+    path.join(BASE, 'NapCat', 'napcat', 'node_modules', 'ws'),
+    path.join(BASE, 'NapCat', 'node_modules', 'ws'),
+    path.join(path.dirname(process.execPath), 'node_modules', 'ws'),
+    'ws',
+  ];
+  const tried = [];
+  for (const c of cands) {
+    try { return require(c); } catch (e) { tried.push(c); }
+  }
+  throw new Error('缺少 ws 模块，已尝试：' + tried.join(' | ') + '；请把 ws 放到安装目录的 node_modules 下');
+}
+const WS = loadWs();
 const wss = new WS.Server({ port: CFG.port, host: '127.0.0.1' });
 log(`知识网关已启动 ws://127.0.0.1:${CFG.port}${CFG.wsPath}  模型=${defaultModel}  模块=${MODULES.length}组`);
 

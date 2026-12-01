@@ -1,1 +1,1 @@
-{"name":"mutsumi-bot","private":true,"dependencies":{"silk-wasm":"^3.7.1"}}
+{"name":"mutsumi-bot","private":true,"dependencies":{"silk-wasm":"^3.7.1","ws":"^8.22.0"}}
