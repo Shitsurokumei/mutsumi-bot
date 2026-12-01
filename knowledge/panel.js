@@ -287,6 +287,52 @@ function start(opts = {}) {
         }
       }
 
+      // ---- 搜索源（API 型优先）----
+      if (p === '/api/search/providers') {
+        if (req.method === 'GET') {
+          const ov = store.overrides() || {};
+          const sp = (ov.search && ov.search.providers) || {};
+          return sendJson(res, 200, {
+            ok: true,
+            providers: {
+              bocha: !!(sp.bocha && sp.bocha.key),
+              serper: !!(sp.serper && sp.serper.key),
+              tavily: !!(sp.tavily && sp.tavily.key),
+              google: !!(sp.google && sp.google.key && sp.google.cx),
+            },
+          });
+        }
+        if (req.method === 'POST') {
+          const b = await readBody(req);
+          const pick = (v) => String(v == null ? '' : v).trim();
+          const providers = {};
+          if (pick(b.bocha)) providers.bocha = { key: pick(b.bocha) };
+          if (pick(b.serper)) providers.serper = { key: pick(b.serper) };
+          if (pick(b.tavily)) providers.tavily = { key: pick(b.tavily) };
+          if (pick(b.googleKey) || pick(b.googleCx)) providers.google = { key: pick(b.googleKey), cx: pick(b.googleCx) };
+          const ov = store.overrides() || {};
+          ov.search = Object.assign({}, ov.search || {}, { providers });
+          store.setOverrides(ov);
+          store.audit({ who: user, ip, action: 'search.providers', target: 'overrides', detail: Object.keys(providers).join(',') });
+          return sendJson(res, 200, { ok: true });
+        }
+      }
+
+      if (p === '/api/search/test') {
+        const u = new URL(req.url, 'http://127.0.0.1');
+        const q = u.searchParams.get('q') || '杭州今天天气';
+        let searchMod = null;
+        try { searchMod = require(path.join(__dirname, 'search.js')); } catch (e) {}
+        if (!searchMod) return sendJson(res, 200, { ok: false, error: '没有搜索模块' });
+        const t0 = Date.now();
+        const list = await searchMod.search(q, { limit: 3, log: () => {} });
+        return sendJson(res, 200, {
+          ok: true, q, ms: Date.now() - t0,
+          list: list.map((r) => ({ title: r.title, host: r.host })),
+          trace: searchMod.status().trace,
+        });
+      }
+
       // ---- 群内多机器人协作 ----
       if (p === '/api/collab') {
         const D = { enabled: false, peers: [], jitterMs: 120, windowMs: 2000, takeoverMs: 2500 };

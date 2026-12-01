@@ -63,7 +63,7 @@ function showPage(id) {
   if (id === 'logs') { const box = $('#log'); if (box) box.scrollTop = box.scrollHeight; }
   if (id === 'qq') qqTick();
   if (id === 'api' && !$('#app').classList.contains('hidden')) loadApi();
-  if (id === 'search' && !$('#app').classList.contains('hidden')) loadSearch();
+  if (id === 'search' && !$('#app').classList.contains('hidden')) { loadSearch(); loadSearchProviders(); }
   if (!$('#app').classList.contains('hidden')) {
     if (id === 'memory') loadMemUsers();
     if (id === 'know') loadKnowFiles();
@@ -1482,6 +1482,46 @@ async function wxSearch() {
     });
   } catch (e) { $('#wxSearchResult').innerHTML = '<p class="muted small">搜索失败：' + escapeHtml(e.message) + '</p>'; }
 }
+
+// ---------------- 搜索源 ----------------
+async function loadSearchProviders() {
+  try {
+    const j = await fetch('/api/search/providers').then(r => r.json());
+    const p = (j && j.providers) || {};
+    const on = ['bocha', 'serper', 'tavily', 'google'].filter(k => p[k]);
+    $('#spStatus').textContent = on.length ? ('已配置 API 源：' + on.join('、')) : '未配 API 源，当前只用抓取源（Bing → DuckDuckGo）';
+  } catch (e) { $('#spStatus').textContent = '读取失败：' + e.message; }
+}
+
+async function saveSearchProviders() {
+  const body = {
+    bocha: $('#spBocha').value.trim(),
+    serper: $('#spSerper').value.trim(),
+    tavily: $('#spTavily').value.trim(),
+    googleKey: $('#spGoogleKey').value.trim(),
+    googleCx: $('#spGoogleCx').value.trim(),
+  };
+  try {
+    const j = await fetch('/api/search/providers', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }).then(r => r.json());
+    if (!j.ok) throw new Error(j.error || '保存失败');
+    $('#spMsg').textContent = '已保存（下一条消息生效）';
+    loadSearchProviders();
+  } catch (e) { $('#spMsg').textContent = '保存失败：' + e.message; }
+}
+
+async function testSearchProviders() {
+  $('#spMsg').textContent = '测试中…';
+  try {
+    const j = await fetch('/api/search/test?q=' + encodeURIComponent('杭州今天天气')).then(r => r.json());
+    const trace = (j.trace || []).map(t => t.provider + (t.ok ? '✓' + t.n : '✗' + t.error)).join(' → ');
+    $('#spMsg').textContent = '结果 ' + (j.list || []).length + ' 条 / ' + (j.ms || 0) + 'ms；' + (trace || '无记录');
+  } catch (e) { $('#spMsg').textContent = '测试失败：' + e.message; }
+}
+
+if ($('#spSave')) $('#spSave').addEventListener('click', saveSearchProviders);
+if ($('#spTest')) $('#spTest').addEventListener('click', testSearchProviders);
 
 // ---------------- 协作（多机仲裁） ----------------
 async function loadCollab() {

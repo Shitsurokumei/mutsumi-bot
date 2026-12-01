@@ -228,6 +228,25 @@
           <tbody></tbody>
         </table>
       </section>
+
+      <section class="panel">
+        <h2>搜索源 <span class="muted small">配了 key 的 API 源优先，抓取源保底</span></h2>
+        <div class="toolbar wrap">
+          <input id="spBocha" placeholder="Bocha API Key（可选）" style="flex:1 1 220px">
+          <input id="spSerper" placeholder="Serper API Key（可选）" style="flex:1 1 220px">
+        </div>
+        <div class="toolbar wrap">
+          <input id="spTavily" placeholder="Tavily API Key（可选）" style="flex:1 1 220px">
+          <input id="spGoogleKey" placeholder="Google API Key（可选）" style="flex:1 1 220px">
+          <input id="spGoogleCx" placeholder="Google CSE cx" style="flex:0 1 160px">
+        </div>
+        <div class="toolbar wrap">
+          <button id="spSave" class="primary">保存</button>
+          <button id="spTest" class="ghost">测一次</button>
+          <span id="spMsg" class="muted small"></span>
+        </div>
+        <p class="muted small" id="spStatus"></p>
+      </section>
     </section>
 
     <!-- 记忆库 -->
