@@ -106,7 +106,8 @@ AddDir (Join-Path $src 'tools\ffmpeg') 'tools/ffmpeg' 'core'
 $ROOT_ALLOW = @('.js','.ps1','.bat','.json','.yaml','.ico','.jpg','.txt','.md')
 Get-ChildItem $src -File | Where-Object {
   $_.Extension -in $ROOT_ALLOW -and -not (SkipFile $_) -and
-  $_.Name -notmatch '^(PROGRESS-|backend\.txt$|package-lock\.json$)'
+  $_.Name -notmatch '^(PROGRESS-|backend\.txt$|package-lock\.json$)' -and
+  $_.Name -ne 'config.yaml'      # 绝对不能把带 API Key 的真配置打进包
 } | ForEach-Object { AddFile $_.FullName $_.Name 'core' }
 
 # ---------------- 2) core：NapCat（QQ 本体，必须） ----------------
