@@ -1,0 +1,294 @@
+﻿# 生成安装包载荷 + 安装清单（组件化，2.1.0）
+#  · 组件：core（代码+NapCat+ffmpeg+Ollama+素材库图片）/ music（音乐）/ voice（TTS+ASR）/ imagegen（ComfyUI）/ 各模型
+#  · 每样东西必须显式提到；想加东西就改下面的 $COMPONENTS，不要再靠"开发机碰巧有"
+#  · 用法：
+#      powershell -File tools\build-payload.ps1 -ManifestOnly     # 只出清单（快，用来核对）
+#      powershell -File tools\build-payload.ps1 -DryRun           # 只统计每组件多少文件多少 MB
+#      powershell -File tools\build-payload.ps1                   # 真打包（会写 payload.zip，很慢）
+param(
+  [string]$OutDir = 'M:\睦子米（2.0.2）',
+  [switch]$ManifestOnly,
+  [switch]$DryRun,
+  [switch]$AllModels
+)
+$ErrorActionPreference = 'Stop'
+try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
+
+$src   = 'M:\睦子米'
+$base  = Join-Path $src 'models'
+$zipPath = Join-Path $OutDir 'payload.zip'
+$manPath = Join-Path $OutDir 'installer-manifest.json'
+$version = '2.1.0'
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+
+# ---------------- 组件定义 ----------------
+# 每个组件：id / 中文名 / 说明 / 默认勾选 / 允许的体积
+$COMPONENTS = [ordered]@{
+  core    = @{ label = '核心（必需）'; desc = '程序代码、NapCat(QQ 协议端)、ffmpeg、Ollama(精简)'; defaultOn = $true }
+  photos  = @{ label = '素材图库';      desc = '素材库图片（个人 / 合影 / 表情包 / 若叶睦）'; defaultOn = $true }
+  music   = @{ label = '音乐包';       desc = '素材库\音乐（MyGO!!!!! / Ave Mujica，49 首，仅熟人分发）'; defaultOn = $true }
+  voice   = @{ label = '语音包';       desc = 'TTS(GPT-SoVITS) + ASR(faster-whisper) 运行时与权重'; defaultOn = $true }
+  imagegen= @{ label = '生图包';       desc = 'ComfyUI + SD1.5/Turbo 底模（约 3 GB，和 9B 可共存）'; defaultOn = $true }
+}
+
+$MODEL_INFO = [ordered]@{
+  'mutsumi-9b'       = @{ purpose = '群聊/日常（默认） · 速度快、显存 6.4 GB'; component = 'models-base'; on = $true }
+  'minicpm-v'        = @{ purpose = '识图 · 看懂别人发的图片'; component = 'models-base'; on = $true }
+  'bge-m3'           = @{ purpose = '记忆检索 · 中文语义检索'; component = 'models-base'; on = $true }
+  'mutsumi-14b'      = @{ purpose = '私聊主模型 · 质量最好，显存 9.8 GB'; component = 'models-14b'; on = $false }
+  'qqbot-14b'        = @{ purpose = '旧版 14B · 与 mutsumi-14b 共用底模'; component = 'models-14b'; on = $false }
+  'deepseek-r1/14b'  = @{ purpose = '基座 · 只有想自己派生模型才需要'; component = 'models-14b'; on = $false }
+  'gemma4/12b'       = @{ purpose = '备用实验模型'; component = 'models-14b'; on = $false }
+  'nomic-embed-text' = @{ purpose = '轻量向量模型（可替代 bge-m3）'; component = 'models-base'; on = $false }
+}
+$VRAM = @{
+  'mutsumi-14b' = 9813; 'mutsumi-9b' = 6450; 'minicpm-v' = 5600; 'bge-m3' = 1400;
+  'nomic-embed-text' = 700; 'qqbot-14b' = 9700; 'deepseek-r1/14b' = 9700; 'gemma4/12b' = 8400
+}
+
+# ---------------- 打包状态 ----------------
+$script:added = 0
+$script:seenEntry = New-Object 'System.Collections.Generic.HashSet[string]'
+$script:entryComp = @{}   # 条目 → 组件
+$script:entrySize = @{}   # 条目 → 字节数（去重后只记一次）
+
+$zip = $null
+if (-not $ManifestOnly -and -not $DryRun) {
+  if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+  $zip = [IO.Compression.ZipFile]::Open($zipPath, 'Create')
+}
+
+function SkipFile($f) {
+  $n = $f.Name
+  if ($n -like '*.bak*') { return $true }
+  if ($f.Extension -eq '.log') { return $true }
+  if ($f.FullName -match '\\app\\_build\\') { return $true }
+  return $false
+}
+
+function AddFile($path, $entry, $component) {
+  if ($script:seenEntry.Contains($entry)) { return }
+  $fi = Get-Item $path
+  $script:entryComp[$entry] = $component
+  $script:entrySize[$entry] = $fi.Length
+  if (-not $zip) { $script:seenEntry.Add($entry) | Out-Null; $script:added++; return }
+  try {
+    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $path, $entry, [IO.Compression.CompressionLevel]::Fastest)
+    [void]$script:seenEntry.Add($entry)
+    $script:added++
+  } catch { Write-Warning ("打包失败 {0}: {1}" -f $entry, $_.Exception.Message) }
+}
+
+function AddDir($absDir, $entryPrefix, $component, $excludePattern = '') {
+  if (-not (Test-Path $absDir)) { Write-Warning ("缺少目录，跳过：{0}" -f $absDir); return }
+  Get-ChildItem $absDir -Recurse -File -ErrorAction SilentlyContinue |
+    Where-Object {
+      -not (SkipFile $_) -and
+      ($excludePattern -eq '' -or $_.FullName -notmatch $excludePattern)
+    } |
+    ForEach-Object {
+      $rel = $_.FullName.Substring($absDir.Length + 1) -replace '\\', '/'
+      AddFile $_.FullName ($entryPrefix + '/' + $rel) $component
+    }
+}
+
+# ---------------- 1) core：代码 ----------------
+foreach ($dir in 'knowledge','plugins','tools','panel','app','node_modules','若叶睦头像') {
+  # tools/ffmpeg 与 tools/_历史 单独处理
+  $exclude = if ($dir -eq 'tools') { '\\tools\\(_历史|ffmpeg)\\' } else { '' }
+  AddDir (Join-Path $src $dir) $dir 'core' $exclude
+}
+# ffmpeg（必需，九宫格/转码）
+AddDir (Join-Path $src 'tools\ffmpeg') 'tools/ffmpeg' 'core'
+
+# 根文件：只带运行需要的，别把 PROGRESS 之类带出去
+$ROOT_ALLOW = @('.js','.ps1','.bat','.json','.yaml','.ico','.jpg','.txt','.md')
+Get-ChildItem $src -File | Where-Object {
+  $_.Extension -in $ROOT_ALLOW -and -not (SkipFile $_) -and
+  $_.Name -notmatch '^(PROGRESS-|backend\.txt$|package-lock\.json$)'
+} | ForEach-Object { AddFile $_.FullName $_.Name 'core' }
+
+# ---------------- 2) core：NapCat（QQ 本体，必须） ----------------
+$nc = Join-Path $src 'NapCat'
+if (-not (Test-Path $nc)) {
+  Write-Warning '⚠ NapCat 目录不存在！装出来的机器人连不上 QQ。请先补装 NapCat 再打包。'
+} else {
+  AddDir $nc 'NapCat' 'core' '\\NapCat\\(logs|cache)\\'
+  # 登录态 / 会话数据库不带（换机器要重新扫码），但保留 config
+  Get-ChildItem $nc -Recurse -File -ErrorAction SilentlyContinue |
+    Where-Object { $_.Extension -in @('.db','.db-shm','.db-wal','.log') } |
+    ForEach-Object { [void]$script:seenEntry.Remove(('NapCat/' + ($_.FullName.Substring($nc.Length + 1) -replace '\\','/'))) }
+}
+
+# ---------------- 3) core：Ollama 本体 ----------------
+foreach ($cand in @((Join-Path $src 'ollama'), "$env:LOCALAPPDATA\Programs\Ollama")) {
+  if (Test-Path (Join-Path $cand 'ollama.exe')) {
+    # 只留 cuda_v12（老驱动也能用）+ vulkan；丢掉 cuda_v13 / rocm（AMD）—— 省约 2 GB
+    AddDir $cand 'ollama' 'core' '\\lib\\ollama\\(rocm_|cuda_v13)'
+    break
+  }
+}
+
+# ---------------- 4) core：素材库图片（含个人/合影，按你的要求进包） ----------------
+$libRoot = Join-Path $src '素材库'
+if (Test-Path $libRoot) {
+  Get-ChildItem $libRoot -Directory | Where-Object { $_.Name -notin @('音乐') } | ForEach-Object {
+    AddDir $_.FullName ('素材库/' + $_.Name) 'photos'
+  }
+  foreach ($f in @('manifest.json','索引.md')) {
+    $p = Join-Path $libRoot $f
+    if (Test-Path $p) { AddFile $p ('素材库/' + $f) 'photos' }
+  }
+}
+
+# ---------------- 5) music ----------------
+AddDir (Join-Path $libRoot '音乐') '素材库/音乐' 'music'
+
+# ---------------- 6) voice：TTS / ASR ----------------
+foreach ($d in 'tts','asr') {
+  AddDir (Join-Path $src $d) $d 'voice'
+}
+
+# ---------------- 7) imagegen：ComfyUI ----------------
+foreach ($d in 'ComfyUI_windows_portable','ComfyUI') {
+  AddDir (Join-Path $src $d) $d 'imagegen' '\\models\\(checkpoints|loras)\\'
+}
+# ComfyUI 的底模单独放进 imagegen/models（避免 portable 里嵌套路径冲突）
+foreach ($sub in 'checkpoints','loras') {
+  AddDir (Join-Path $src ("ComfyUI_windows_portable\ComfyUI\models\" + $sub)) ('ComfyUI/models/' + $sub) 'imagegen'
+}
+
+# ---------------- 8) 模型 ----------------
+$models = @()
+$seenModelId = @{}
+foreach ($dir in @('manifests-v2','manifests')) {
+  $root = Join-Path $base $dir
+  if (-not (Test-Path $root)) { continue }
+  foreach ($mf in Get-ChildItem $root -Recurse -File -ErrorAction SilentlyContinue) {
+    try { $j = Get-Content $mf.FullName -Raw -Encoding UTF8 | ConvertFrom-Json } catch { continue }
+    if (-not $j.layers) { continue }
+    $rel = $mf.FullName.Substring($root.Length + 1) -replace '\\','/'
+    $id = $rel -replace '^(ollama\.com|registry\.ollama\.ai)/library/','' -replace '/latest$',''
+    if ($seenModelId.ContainsKey($id)) { continue }
+    $seenModelId[$id] = $true
+
+    $allDigests = @()
+    if ($j.config -and $j.config.digest) { $allDigests += $j.config.digest }
+    foreach ($l in $j.layers) { $allDigests += $l.digest }
+
+    $blobNames = @(); $size = 0; $missing = 0
+    foreach ($dg in $allDigests) {
+      $bn = 'sha256-' + ($dg -replace 'sha256:','')
+      $bp = Join-Path $base ('blobs\' + $bn)
+      if (Test-Path $bp) { $blobNames += $bn; $size += (Get-Item $bp).Length } else { $missing++ }
+    }
+    if ($missing -gt 0) { Write-Warning ("模型 {0} 缺 {1} 个 blob，装上也加载不了" -f $id, $missing) }
+
+    $info = $MODEL_INFO[$id]
+    $comp = if ($info) { $info.component } else { 'models-base' }
+    $vramVal = if ($VRAM.ContainsKey($id)) { $VRAM[$id] } else { [int]([math]::Round($size / 1MB * 1.12 + 500)) }
+
+    $models += [pscustomobject]@{
+      id        = $id
+      vramMB    = $vramVal
+      label     = $id
+      purpose   = if ($info) { $info.purpose } else { '自定义模型' }
+      sizeMB    = [math]::Round($size / 1MB, 0)
+      defaultOn = if ($info) { [bool]$info.on } else { $false }
+      component = $comp
+      packaged  = $true
+      manifest  = "models/$dir/$rel"
+      blobs     = @($blobNames | ForEach-Object { [pscustomobject]@{ name = $_; mb = [math]::Round((Get-Item (Join-Path $base ('blobs\' + $_))).Length/1MB, 0) } })
+    }
+  }
+}
+$models = $models | Sort-Object -Property @{Expression={$_.sizeMB};Descending=$true}
+
+# 每个模型：manifest + metadata + blobs
+foreach ($m in $models) {
+  $comp = $m.component
+  AddFile (Join-Path $src ($m.manifest -replace '/','\')) $m.manifest $comp
+  foreach ($b in $m.blobs) {
+    $bp = Join-Path $base ('blobs\' + $b.name)
+    if (Test-Path $bp) { AddFile $bp ("models/blobs/" + $b.name) $comp }
+  }
+}
+foreach ($dir in @('manifests-v2','manifests','metadata')) {
+  $p = Join-Path $base $dir
+  if (Test-Path $p) {
+    Get-ChildItem $p -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {
+      $entry = 'models/' + $dir + '/' + ($_.FullName.Substring($p.Length + 1) -replace '\\','/')
+      if (-not $script:seenEntry.Contains($entry)) { AddFile $_.FullName $entry 'models-base' }
+    }
+  }
+}
+
+# ---------------- 9) 世界观 / 知识包 ----------------
+$kroot = Join-Path $src 'knowledge'
+$bandFiles = @()
+Get-ChildItem (Join-Path $kroot 'bands') -Filter *.md -ErrorAction SilentlyContinue | ForEach-Object { $bandFiles += "knowledge/bands/$($_.Name)" }
+$worlds = @(
+  [pscustomobject]@{ id='bd';     label='BanG Dream! 世界观'; desc='邦邦世界、角色关系、各乐队设定'; files=@('knowledge/bangdream-world.md','knowledge/relations.md','knowledge/bangdream-mini.md') + $bandFiles; defaultOn=$true },
+  [pscustomobject]@{ id='bocchi'; label='孤独摇滚';            desc='后藤一里 / 结束乐队设定'; files=@('knowledge/bocchi.md'); defaultOn=$true },
+  [pscustomobject]@{ id='gbc';    label='Girls Band Cry';      desc='井芹仁菜 / 刺刺设定'; files=@('knowledge/gbc.md'); defaultOn=$true },
+  [pscustomobject]@{ id='kon';    label='轻音少女';            desc='平泽唯 / 放学后茶会设定'; files=@('knowledge/kon.md'); defaultOn=$true }
+)
+
+# ---------------- 10) 清单 ----------------
+$agg = @{}
+foreach ($e in $script:entryComp.Keys) {
+  $c = $script:entryComp[$e]
+  if (-not $agg.ContainsKey($c)) { $agg[$c] = @{ files = 0; bytes = [int64]0 } }
+  $agg[$c].files++
+  $agg[$c].bytes += [int64]$script:entrySize[$e]
+}
+
+$compOut = @()
+foreach ($k in $COMPONENTS.Keys) {
+  $a = if ($agg.ContainsKey($k)) { $agg[$k] } else { @{ files = 0; bytes = 0 } }
+  $compOut += [pscustomobject]@{
+    id = $k; label = $COMPONENTS[$k].label; desc = $COMPONENTS[$k].desc
+    defaultOn = $COMPONENTS[$k].defaultOn
+    fileCount = $a.files
+    sizeMB = [math]::Round($a.bytes / 1MB, 1)
+  }
+}
+foreach ($k in @('models-base','models-14b')) {
+  $a = if ($agg.ContainsKey($k)) { $agg[$k] } else { @{ files = 0; bytes = 0 } }
+  $label = if ($k -eq 'models-base') { '基础模型（9B + 识图 + 向量）' } else { '14B 模型组' }
+  $compOut += [pscustomobject]@{
+    id = $k; label = $label
+    desc = if ($k -eq 'models-base') { '默认勾选；只装这一组也能跑（9B 回复 + 识图 + 记忆）' } else { '质量更好但占 9.8 GB 显存；与 9B 共用底模' }
+    defaultOn = ($k -eq 'models-base')
+    fileCount = $a.files
+    sizeMB = [math]::Round($a.bytes / 1MB, 1)
+  }
+}
+
+$manifest = [pscustomobject]@{
+  version = $version
+  builtAt = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
+  components = $compOut
+  models = $models
+  worlds = $worlds
+  core = @('knowledge/core.md','knowledge/README.md')
+}
+$manifest | ConvertTo-Json -Depth 6 | Set-Content $manPath -Encoding UTF8
+
+Write-Output ("清单已写：{0}（版本 {1}）" -f $manPath, $version)
+Write-Output ("模型 {0} 个 / 组件 {1} 个 / 已扫描条目 {2}" -f $models.Count, $compOut.Count, $script:added)
+$compOut | Format-Table id,label,fileCount,sizeMB,defaultOn -AutoSize | Out-String | Write-Output
+
+if ($zip) {
+  $zip.Dispose()
+  $mb = [math]::Round((Get-Item $zipPath).Length / 1MB, 1)
+  Write-Output ("载荷完成：{0} MB，条目 {1}" -f $mb, $script:added)
+}
+
+# 调试：导出条目清单（MUTSUMI_DUMP=路径），排查体积异常时用
+if ($env:MUTSUMI_DUMP) {
+  $lines = foreach ($e in $script:entryComp.Keys) { "{0}`t{1}`t{2}" -f $script:entryComp[$e], $script:entrySize[$e], $e }
+  $lines | Set-Content $env:MUTSUMI_DUMP -Encoding UTF8
+  Write-Output ("条目清单已导出：{0}" -f $env:MUTSUMI_DUMP)
+}
