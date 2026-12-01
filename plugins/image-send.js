@@ -308,7 +308,14 @@ async function offerGrid(ctx, files, text, meta) {
     await ctx.sendImage(sheet);
     await ctx.reply(text || '……这些，回数字挑一张。');
   } else {
-    await ctx.reply(fmtList(text || '候选', picks));
+    // 拼不了图（没有 ffmpeg / 图片格式怪）时：直接把候选逐张发出去，编号照样可用
+    let sent = 0;
+    for (const f of picks.slice(0, 6)) {
+      try { await ctx.sendImage(f); sent++; } catch (e) { /* 单张失败不影响后面 */ }
+      await new Promise(r => setTimeout(r, 350));
+    }
+    if (sent) await ctx.reply(text || ('……这些，回数字挑一张（上面按顺序 1–' + sent + '，共 ' + picks.length + ' 张）。'));
+    else await ctx.reply(fmtList(text || '候选', picks));
   }
   return true;
 }

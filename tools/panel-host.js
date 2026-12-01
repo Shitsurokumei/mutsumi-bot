@@ -12,6 +12,8 @@ const http = require('http');
 const { execFile, execFileSync, spawn } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
+// 包内 ffmpeg 优先（拼图/转码/时长探测都靠它）
+try { require(path.join(ROOT, 'knowledge', 'bin.js')).ensurePath(); } catch (e) { /* 退回 PATH */ }
 const DATA = path.join(ROOT, 'panel-data');
 const TOKEN_FILE = path.join(DATA, 'internal-token.txt');
 const LOG_DIR = path.join(ROOT, 'logs');

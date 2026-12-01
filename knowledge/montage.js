@@ -35,14 +35,23 @@ function buildSheet(files, out, opts = {}) {
     `tile=${cols}x${rows}:padding=6:margin=8:color=0x1b1b1b[out]`;
 
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  execFileSync('ffmpeg', [
-    '-v', 'error', '-y',
-    ...inputs,
-    '-filter_complex', fc,
-    '-map', '[out]', '-frames:v', '1',
-    '-q:v', '3',
-    out,
-  ], { timeout: 180000 });
+  // 优先用包内 tools\ffmpeg（用户机没装 ffmpeg 也能拼）
+  let ffmpegBin = 'ffmpeg';
+  try { ffmpegBin = require(path.join(__dirname, 'bin.js')).ffmpeg(); } catch (e) { /* 退回 PATH */ }
+  try {
+    execFileSync(ffmpegBin, [
+      '-v', 'error', '-y',
+      ...inputs,
+      '-filter_complex', fc,
+      '-map', '[out]', '-frames:v', '1',
+      '-q:v', '3',
+      out,
+    ], { timeout: 180000 });
+  } catch (e) {
+    const err = new Error('拼图失败（' + (e.code === 'ENOENT' ? '找不到 ffmpeg' : String(e.message).slice(0, 80)) + '）');
+    err.code = 'FFMPEG_FAIL';
+    throw err;
+  }
 
   if (!fs.existsSync(out) || fs.statSync(out).size < 1024) throw new Error('拼图失败');
   return { file: out, count: list.length, cols, rows };

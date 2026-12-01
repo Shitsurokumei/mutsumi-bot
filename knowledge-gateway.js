@@ -28,6 +28,8 @@ const CFG_PATH = path.join(BASE, 'config.yaml');
 const LOGFILE = path.join(KNOW_DIR, 'gateway.log');
 const { parseKeywords, matchKeyword } = require(path.join(KNOW_DIR, 'keyword-gate.js'));
 const Models = require(path.join(KNOW_DIR, 'models.js'));
+// 优先用包内 tools\ffmpeg（九宫格拼图 / 音频转换都靠它）
+try { require(path.join(KNOW_DIR, 'bin.js')).ensurePath(); } catch (e) { /* 没带就退回 PATH */ }
 const STICKY = Models.createSticky(10 * 60 * 1000);   // 切过去 10 分钟内不回切
 const UNAVAILABLE = new Map();                        // 模型 → 冷却到期时间
 let LOCAL_MODELS = [];                                // 归一化后的本地模型名

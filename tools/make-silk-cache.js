@@ -4,6 +4,8 @@
 //   秒数省略或填 0 = 整首（默认）；填 60 = 只转前 60 秒
 // 输出：<曲库>\_silk\<同名>_full.silk 或 _<秒数>s.silk
 'use strict';
+// 包内 ffmpeg 优先
+try { require(require('path').join(__dirname, '..', 'knowledge', 'bin.js')).ensurePath(); } catch (e) { /* 退回 PATH */ }
 const fs = require('fs');
 const path = require('path');
 const os = require('os');

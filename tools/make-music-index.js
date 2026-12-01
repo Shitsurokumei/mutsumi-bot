@@ -2,6 +2,8 @@
 // 音乐索引生成：扫描曲库，输出 _index.json（曲名 / 乐队 / 时长 / 大小 / 相对路径）
 // 用法：node tools\make-music-index.js ["曲库目录"]
 'use strict';
+// 包内 ffmpeg/ffprobe 优先
+try { require(require('path').join(__dirname, '..', 'knowledge', 'bin.js')).ensurePath(); } catch (e) { /* 退回 PATH */ }
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');

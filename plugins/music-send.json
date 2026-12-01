@@ -1,7 +1,7 @@
 {
   "_说明": "发歌插件。写曲名会列出最多 10 个候选（曲库→下载夹→B站），回数字挑；默认发整首语音条（silk），要原文件说「文件」。指令：#音乐、#音乐 春日影、#音乐 mygo、2、2 文件",
   "enable": true,
-  "libDir": "M:\\MYGO！！！！！",
+  "libDir": "素材库/音乐",
   "indexFile": "_index.json",
   "silkDir": "_silk",
   "recordSeconds": 0,
