@@ -24,6 +24,8 @@ const os = require('os');
 const { execFileSync } = require('child_process');
 let web = null;
 try { web = require(path.join(__dirname, '..', 'knowledge', 'web.js')); } catch (e) { /* 无联网模块 */ }
+let faults = null;
+try { faults = require(path.join(__dirname, '..', 'knowledge', 'faults.js')); } catch (e) { /* 无归因模块 */ }
 
 let silkLib = null;
 function getSilkLib() {
@@ -283,7 +285,11 @@ async function buildCandidates(cfg, idx, query, log, opts = {}) {
       const vids = [];
       for (let pg = startPage; pg < startPage + 3; pg++) {
         let part = [];
-        try { part = await web.searchBili(query, 10, pg); } catch (e) { if (log) log('B站第' + pg + '页搜索失败: ' + e.message); break; }
+        try { part = await web.searchBili(query, 10, pg); } catch (e) {
+          if (log) log('B站第' + pg + '页搜索失败: ' + e.message);
+          if (faults) faults.fail('bili', 'searchBili', e.message, { detail: query });
+          break;
+        }
         if (!part.length) break;
         vids.push(...part);
         if (vids.length >= 20) break;
@@ -442,7 +448,8 @@ async function handle(ctx) {
 
   const idx = loadIndex(cfg);
   if (!idx || !Array.isArray(idx.items) || !idx.items.length) {
-    await reply('……曲库还是空的。');
+    if (faults) faults.fail('song', 'library', '曲库为空（_index.json 没有条目）', { detail: String(cfg.libDir || '') });
+    await reply('……曲库还是空的。' + '（' + (cfg.libDir || '素材库/音乐') + ' 里没找到 _index.json 条目，安装时可能没勾音乐包）');
     return true;
   }
 
@@ -457,7 +464,12 @@ async function handle(ctx) {
   if (intent.query) {
     const cands = await buildCandidates(cfg, idx, intent.query, log);
     if (!cands.length) {
-      await reply('……没有这首。');
+      const why = ['曲库 ' + idx.items.length + ' 首'];
+      try {
+        const s = faults ? faults.summary() : {};
+        if (s.bili && s.bili.fail) why.push('B站：' + (s.bili.lastError || '失败'));
+      } catch (e) {}
+      await reply('……没有这首。（' + why.join('，') + '）');
       return true;
     }
     if (cands.length === 1) {

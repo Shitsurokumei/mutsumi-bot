@@ -403,6 +403,18 @@
       </section>
 
       <section class="panel">
+        <h2>最近失败 <span class="muted small">搜索 / 搜歌 / TTS / 模型 的失败原因</span></h2>
+        <div class="toolbar wrap">
+          <button id="faultReload" class="ghost">刷新</button>
+          <span id="faultMsg" class="muted small"></span>
+        </div>
+        <table id="faultTable">
+          <thead><tr><th>时间</th><th>类型</th><th>对象</th><th>原因</th><th>耗时</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </section>
+
+      <section class="panel">
         <h2>TTS 试听 <span class="muted small">走本地 9880 合成，不发给任何人</span></h2>
         <div class="toolbar wrap">
           <input id="ttsText" placeholder="输入要合成的话（最多 120 字）" style="flex:1 1 220px">

@@ -287,6 +287,16 @@ function start(opts = {}) {
         }
       }
 
+      // ---- 失败归因（搜索 / 搜歌 / TTS / 模型 / 生图）----
+      if (p === '/api/faults') {
+        let fm = null;
+        try { fm = require(path.join(__dirname, 'faults.js')); } catch (e) {}
+        if (!fm) return sendJson(res, 200, { ok: false, error: '没有归因模块' });
+        const u = new URL(req.url, 'http://127.0.0.1');
+        const limit = Math.min(200, Number(u.searchParams.get('limit')) || 50);
+        return sendJson(res, 200, { ok: true, summary: fm.summary(), list: fm.recent(limit) });
+      }
+
       // ---- 搜索源（API 型优先）----
       if (p === '/api/search/providers') {
         if (req.method === 'GET') {

@@ -169,6 +169,67 @@ async function searchSong(keyword, server = 'netease') {
   })).filter(x => x.title);
 }
 
+// ---------------- 搜歌（多源 + 归因） ----------------
+const faults = require(path.join(__dirname, 'faults.js'));
+const SONG_SERVERS = ['netease', 'tencent', 'kugou', 'kuwo'];
+
+function classifyErr(e) {
+  const msg = String((e && e.message) || e || '');
+  if (e && (e.status === 401 || e.status === 403)) return 'key 无效/被封';
+  if (e && e.status === 429) return '频率受限';
+  if (e && e.status >= 500) return '服务端错误';
+  if (/ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ECONNRESET|fetch failed/i.test(msg)) return '连不上（DNS/网络）';
+  if (/timeout|超时/i.test(msg)) return '超时';
+  if (/HTTP (\d{3})/.test(msg)) return 'HTTP ' + msg.match(/HTTP (\d{3})/)[1];
+  return msg.slice(0, 60) || '未知';
+}
+
+/**
+ * 多源搜歌：meting 的四个服务端轮流试，全失败则退回网易官方元数据（只有歌名，没直链）
+ * 返回 { list, trace, server, noLink }
+ */
+async function searchSongEx(keyword, opts = {}) {
+  const limit = opts.limit || 6;
+  const servers = opts.servers || SONG_SERVERS;
+  const trace = [];
+  for (const srv of servers) {
+    const t0 = Date.now();
+    try {
+      const u = `https://api.i-meto.com/meting/api?server=${srv}&type=search&id=${encodeURIComponent(keyword)}`;
+      const r = await httpGet(u, { timeout: 8000, retries: 0 });
+      if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), { status: r.status });
+      const t = await r.text();
+      let j = null;
+      try { j = JSON.parse(t); } catch (e) { throw new Error('返回不是 JSON（接口可能改了）'); }
+      if (!Array.isArray(j)) throw new Error('返回格式不对');
+      const list = j.slice(0, limit).map(x => ({
+        title: x.title || '',
+        author: x.author || '',
+        url: x.url ? (x.url.startsWith('http') ? x.url : 'https://api.i-meto.com' + x.url) : '',
+      })).filter(x => x.title && x.url);
+      if (!list.length) {
+        trace.push({ provider: srv, ok: false, ms: Date.now() - t0, n: 0, error: '0 条' });
+        faults.fail('song', srv, '0 条', { detail: keyword });
+        continue;
+      }
+      trace.push({ provider: srv, ok: true, ms: Date.now() - t0, n: list.length });
+      return { list, trace, server: srv };
+    } catch (e) {
+      const why = classifyErr(e);
+      trace.push({ provider: srv, ok: false, ms: Date.now() - t0, n: 0, error: why });
+      faults.fail('song', srv, why, { detail: keyword });
+    }
+  }
+  try {
+    const meta = await searchSongMeta(keyword);
+    if (meta.length) {
+      trace.push({ provider: 'netease-meta', ok: true, n: meta.length, error: '' });
+      return { list: meta, trace, server: 'meta', noLink: true };
+    }
+  } catch (e) { /* 忽略 */ }
+  return { list: [], trace, server: '' };
+}
+
 async function downloadSong(url, name = 'song') {
   if (!url) throw new Error('没有直链');
   const r = await httpGet(url, { timeout: 20000, retries: 0 });
@@ -277,4 +338,4 @@ async function downloadBiliAudio(bvid, destDir, log, niceName) {
 }
 
 module.exports = {
-  searchImageMany, searchImage, downloadImage, fetchImage, searchSong, searchSongMeta, downloadSong, fetchSong, searchBili, downloadBiliAudio, CACHE, CACHE_IMG, CACHE_MUSIC };
+  searchImageMany, searchImage, downloadImage, fetchImage, searchSong, searchSongEx, searchSongMeta, downloadSong, fetchSong, searchBili, downloadBiliAudio, CACHE, CACHE_IMG, CACHE_MUSIC };

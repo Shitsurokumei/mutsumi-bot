@@ -69,7 +69,7 @@ function showPage(id) {
     if (id === 'know') loadKnowFiles();
     if (id === 'remind') { loadReminders(); loadRmContacts(); }
     if (id === 'chat') loadChat();
-    if (id === 'diag') loadDiag();
+    if (id === 'diag') { loadDiag(); loadFaults(); }
     if (id === 'weather') { initWeather(); loadWeatherPage(); }
     if (id === 'collab') loadCollab();
     if (id === 'stats') loadUsage();
@@ -1555,6 +1555,24 @@ async function saveCollab() {
 }
 
 if ($('#clSave')) $('#clSave').addEventListener('click', saveCollab);
+
+async function loadFaults() {
+  try {
+    const j = await fetch('/api/faults?limit=50').then(r => r.json());
+    const list = (j && j.list) || [];
+    const tb = $('#faultTable').querySelector('tbody');
+    tb.innerHTML = list.length ? list.map(r =>
+      '<tr><td>' + new Date(r.t).toLocaleString('zh-CN') + '</td><td>' + escapeHtml(r.kind) +
+      '</td><td>' + escapeHtml(r.name) + '</td><td>' + escapeHtml(r.error || (r.ok ? '正常' : '')) +
+      '</td><td>' + (r.ms ? r.ms + 'ms' : '') + '</td></tr>').join('')
+      : '<tr><td colspan="5" class="muted small">还没有失败记录</td></tr>';
+    const s = (j && j.summary) || {};
+    const bad = Object.keys(s).filter(k => s[k].fail).map(k => k + ' ✗' + s[k].fail + '/' + (s[k].ok + s[k].fail));
+    $('#faultMsg').textContent = bad.length ? bad.join('　') : '暂无失败';
+  } catch (e) { $('#faultMsg').textContent = '读取失败：' + e.message; }
+}
+
+if ($('#faultReload')) $('#faultReload').addEventListener('click', loadFaults);
 
 $('#diagReload').addEventListener('click', loadDiag);
 $('#diagCopy') && $('#diagCopy').addEventListener('click', async () => {

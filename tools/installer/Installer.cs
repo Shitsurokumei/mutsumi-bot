@@ -47,7 +47,11 @@ static class Program
     static TextBox txtDir, txtData, txtLog;
     static TextBox txtDoctor;
     static TextBox txtMaster, txtAlias, txtRegion;
-    static ComboBox cmbCountry;
+    static ComboBox cmbCountry, cmbTop, cmbCity, cmbDist;
+    static Dictionary<string, Dictionary<string, List<string>>> regCn = null;
+    static Dictionary<string, List<string>> regJp = null;
+    static List<string> cnKeys = new List<string>();
+    static List<string> jpKeys = new List<string>();
     static string personaName = "";
     static string personaAlias = "";
     static string regionCountry = "中国";
@@ -468,12 +472,116 @@ static class Program
         return p;
     }
 
-    // ---------------- 页 3：地区 ----------------
+    // ---------------- 页 3：地区（三级联动） ----------------
+    static string ZipText(string name)
+    {
+        try
+        {
+            using (ZipArchive z = ZipFile.OpenRead(payload))
+            {
+                foreach (ZipArchiveEntry e in z.Entries)
+                {
+                    if (e.FullName.Replace('\\', '/') == name)
+                    {
+                        using (StreamReader sr = new StreamReader(e.Open(), Encoding.UTF8)) return sr.ReadToEnd();
+                    }
+                }
+            }
+        }
+        catch (Exception) { }
+        return "";
+    }
+
+    static void LoadRegionData()
+    {
+        if (regCn != null) return;
+        regCn = new Dictionary<string, Dictionary<string, List<string>>>();
+        regJp = new Dictionary<string, List<string>>();
+        JavaScriptSerializer ser = new JavaScriptSerializer();
+        try
+        {
+            string cn = ZipText("knowledge/region-cn.json");
+            if (cn.Length > 0)
+            {
+                Dictionary<string, object> root = ser.DeserializeObject(cn) as Dictionary<string, object>;
+                object[] ps = (root != null && root.ContainsKey("provinces")) ? root["provinces"] as object[] : null;
+                if (ps != null) foreach (object po in ps)
+                {
+                    Dictionary<string, object> pv = po as Dictionary<string, object>;
+                    if (pv == null) continue;
+                    Dictionary<string, List<string>> cities = new Dictionary<string, List<string>>();
+                    object[] cs = pv.ContainsKey("c") ? pv["c"] as object[] : null;
+                    if (cs != null) foreach (object co in cs)
+                    {
+                        Dictionary<string, object> cv = co as Dictionary<string, object>;
+                        if (cv == null) continue;
+                        List<string> ds = new List<string>();
+                        object[] dw = cv.ContainsKey("d") ? cv["d"] as object[] : null;
+                        if (dw != null) foreach (object d in dw) ds.Add(Convert.ToString(d));
+                        cities[Str(cv, "n")] = ds;
+                    }
+                    regCn[Str(pv, "n")] = cities;
+                    cnKeys.Add(Str(pv, "n"));
+                }
+            }
+            string jp = ZipText("knowledge/region-jp.json");
+            if (jp.Length > 0)
+            {
+                Dictionary<string, object> root = ser.DeserializeObject(jp) as Dictionary<string, object>;
+                object[] ps = (root != null && root.ContainsKey("prefectures")) ? root["prefectures"] as object[] : null;
+                if (ps != null) foreach (object po in ps)
+                {
+                    Dictionary<string, object> pv = po as Dictionary<string, object>;
+                    if (pv == null) continue;
+                    List<string> towns = new List<string>();
+                    object[] cs = pv.ContainsKey("c") ? pv["c"] as object[] : null;
+                    if (cs != null) foreach (object co in cs)
+                    {
+                        Dictionary<string, object> cv = co as Dictionary<string, object>;
+                        if (cv == null) continue;
+                        object[] dw = cv.ContainsKey("d") ? cv["d"] as object[] : null;
+                        if (dw != null) foreach (object d in dw) towns.Add(Convert.ToString(d));
+                    }
+                    regJp[Str(pv, "n")] = towns;
+                    jpKeys.Add(Str(pv, "n"));
+                }
+            }
+        }
+        catch (Exception ex) { Log("读取地区数据失败：" + ex.Message); }
+    }
+
+    static void FillCombo(ComboBox cb, IEnumerable<string> items)
+    {
+        cb.Items.Clear();
+        foreach (string s in items) cb.Items.Add(s);
+        if (cb.Items.Count > 0) cb.SelectedIndex = 0;
+    }
+
+    static void UpdateRegionText()
+    {
+        if (txtRegion == null) return;
+        bool jp = cmbCountry.SelectedIndex == 1;
+        string top = (cmbTop.SelectedItem as string) ?? "";
+        string mid = (cmbCity.SelectedItem as string) ?? "";
+        string dist = (cmbDist.SelectedItem as string) ?? "";
+        if (jp)
+        {
+            txtRegion.Text = (top == dist || dist.Length == 0) ? top : top + dist;
+        }
+        else
+        {
+            string label = top;
+            if (mid.Length > 0 && mid != top) label += mid;
+            if (dist.Length > 0) label += dist;
+            txtRegion.Text = label;
+        }
+    }
+
     static Panel BuildRegion()
     {
         Panel p = NewPage();
         p.Controls.Add(Lbl("默认天气地区", 0, 2, 700, 12F, true, Ink));
-        p.Controls.Add(Lbl("群里问「明天天气」又没说城市时，用这里的地区。以后也能在控制台「天气」页改。", 0, 38, 780, 9F, false, Sub));
+        p.Controls.Add(Lbl("群里问「明天天气」又没说城市时，用这里。中国到区县，日本到市区町村。", 0, 38, 780, 9F, false, Sub));
 
         p.Controls.Add(Lbl("国家", 0, 80, 90, 9F, false, Sub));
         cmbCountry = new ComboBox();
@@ -481,44 +589,101 @@ static class Program
         cmbCountry.Items.AddRange(new object[] { "中国", "睦子米的世界（日本）" });
         cmbCountry.Location = new Point(96, 77);
         cmbCountry.Width = 230;
-        cmbCountry.SelectedIndex = 0;
         p.Controls.Add(cmbCountry);
 
-        p.Controls.Add(Lbl("地区", 0, 122, 90, 9F, false, Sub));
+        p.Controls.Add(Lbl("省 / 都道府县", 0, 120, 110, 9F, false, Sub));
+        cmbTop = new ComboBox(); cmbTop.DropDownStyle = ComboBoxStyle.DropDownList;
+        cmbTop.Location = new Point(96, 117); cmbTop.Width = 210; p.Controls.Add(cmbTop);
+
+        p.Controls.Add(Lbl("市 / 区", 0, 158, 110, 9F, false, Sub));
+        cmbCity = new ComboBox(); cmbCity.DropDownStyle = ComboBoxStyle.DropDownList;
+        cmbCity.Location = new Point(96, 155); cmbCity.Width = 210; p.Controls.Add(cmbCity);
+
+        p.Controls.Add(Lbl("区 / 市区町村", 0, 196, 110, 9F, false, Sub));
+        cmbDist = new ComboBox(); cmbDist.DropDownStyle = ComboBoxStyle.DropDownList;
+        cmbDist.Location = new Point(96, 193); cmbDist.Width = 320; p.Controls.Add(cmbDist);
+
+        p.Controls.Add(Lbl("已选", 0, 238, 90, 9F, false, Sub));
         txtRegion = new TextBox();
-        txtRegion.Location = new Point(96, 119);
-        txtRegion.Width = 430;
-        txtRegion.Text = "浙江省杭州市余杭区";
+        txtRegion.Location = new Point(96, 235); txtRegion.Width = 420; txtRegion.ReadOnly = true;
         p.Controls.Add(txtRegion);
-        p.Controls.Add(Lbl("写到区 / 町一级；留空则用城市名。", 96, 149, 660, 8.5F, false, Sub));
+        p.Controls.Add(Lbl("装完也能在控制台「天气」页随时改。", 96, 264, 660, 8.5F, false, Sub));
+
+        LoadRegionData();
+        if (cnKeys.Count > 0) FillCombo(cmbTop, cnKeys);
+        else FillCombo(cmbTop, new string[] { "（清单里没有地区数据）" });
+        cmbCountry.SelectedIndex = 0;
 
         cmbCountry.SelectedIndexChanged += delegate
         {
-            bool jp = (cmbCountry.SelectedIndex == 1);
-            if (jp && (txtRegion.Text.Trim().Length == 0 || txtRegion.Text.IndexOf("省") > 0 || txtRegion.Text.IndexOf("市") == 0))
-                txtRegion.Text = "東京都新宿区";
-            else if (!jp && txtRegion.Text.IndexOf("都") >= 0)
-                txtRegion.Text = "浙江省杭州市余杭区";
+            bool jp = cmbCountry.SelectedIndex == 1;
+            if (jp && jpKeys.Count > 0) FillCombo(cmbTop, jpKeys);
+            else if (!jp && cnKeys.Count > 0) FillCombo(cmbTop, cnKeys);
+            else FillCombo(cmbTop, new string[] { "（无数据）" });
+            OnRegionTopChanged();
         };
+        cmbTop.SelectedIndexChanged += delegate { OnRegionTopChanged(); };
+        cmbCity.SelectedIndexChanged += delegate { OnRegionCityChanged(); };
+        cmbDist.SelectedIndexChanged += delegate { UpdateRegionText(); };
 
-        p.Controls.Add(Lbl("常用（点一下填入）", 0, 190, 200, 9F, false, Sub));
-        string[] quick = { "浙江省杭州市余杭区", "北京市朝阳区", "上海市浦东新区", "广东省深圳市南山区", "東京都新宿区", "大阪府大阪市北区" };
-        int qx = 0, qy = 216;
-        for (int k = 0; k < quick.Length; k++)
-        {
-            Button qb = MakeBtn(p, quick[k], qx, qy, false);
-            qb.Width = 148;
-            qb.Font = new Font("Microsoft YaHei UI", 8.5F);
-            string cap = quick[k];
-            qb.Click += delegate
-            {
-                txtRegion.Text = cap;
-                if (cap.IndexOf("都") >= 0 || cap.IndexOf("大阪") >= 0) cmbCountry.SelectedIndex = 1;
-            };
-            qx += 156;
-            if (qx > 620) { qx = 0; qy += 40; }
-        }
+        OnRegionTopChanged();
         return p;
+    }
+
+    static void OnRegionTopChanged()
+    {
+        // 不依赖 SelectedItem（事件触发时机上可能还没更新），直接按索引取键
+        int ti = cmbTop.SelectedIndex;
+        string t = "";
+        if (cmbCountry.SelectedIndex == 1) { if (ti >= 0 && ti < jpKeys.Count) t = jpKeys[ti]; }
+        else { if (ti >= 0 && ti < cnKeys.Count) t = cnKeys[ti]; }
+        if (t.Length == 0) t = (cmbTop.SelectedItem as string) ?? "";
+        cmbCity.Items.Clear();
+        cmbDist.Items.Clear();
+        if (cmbCountry.SelectedIndex == 1)
+        {
+            cmbCity.Items.Add(t);
+            cmbCity.SelectedIndex = 0;
+            // 用扫描而不用 TryGetValue：ComboBox 在事件里可能拿到临时字符串，逐项比更稳
+            foreach (KeyValuePair<string, List<string>> kv in regJp)
+            {
+                if (kv.Key == t)
+                {
+                    foreach (string x in kv.Value) cmbDist.Items.Add(x);
+                    break;
+                }
+            }
+            if (cmbDist.Items.Count > 0) cmbDist.SelectedIndex = 0;
+        }
+        else
+        {
+            Dictionary<string, List<string>> cities;
+            if (regCn != null && regCn.TryGetValue(t, out cities))
+            {
+                foreach (string c in cities.Keys) cmbCity.Items.Add(c);
+                if (cmbCity.Items.Count > 0) cmbCity.SelectedIndex = 0;
+            }
+        }
+        OnRegionCityChanged();
+    }
+
+    static void OnRegionCityChanged()
+    {
+        if (cmbCountry.SelectedIndex == 0)
+        {
+            cmbDist.Items.Clear();
+            int ti = cmbTop.SelectedIndex;
+            string t = "";
+            if (ti >= 0 && ti < cnKeys.Count) t = cnKeys[ti];
+            if (t.Length == 0) t = (cmbTop.SelectedItem as string) ?? "";
+            string c = (cmbCity.SelectedItem as string) ?? "";
+            Dictionary<string, List<string>> cities;
+            List<string> ds;
+            if (regCn != null && regCn.TryGetValue(t, out cities) && cities.TryGetValue(c, out ds))
+                foreach (string d in ds) cmbDist.Items.Add(d);
+            if (cmbDist.Items.Count > 0) cmbDist.SelectedIndex = 0;
+        }
+        UpdateRegionText();
     }
 
     // ---------------- 页 4：组件（素材库 / 音乐 / 语音 / 生图） ----------------

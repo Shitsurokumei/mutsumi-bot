@@ -106,8 +106,70 @@ async function getJson(url) {
   return r.json();
 }
 
+// ---------------- 日本：JMA ----------------
+function readRegionOverride() {
+  try {
+    const ov = JSON.parse(fs.readFileSync(OVERRIDES, 'utf8'));
+    const r = ov && ov['weather.region'];
+    return r && typeof r === 'object' ? r : null;
+  } catch (e) { return null; }
+}
+
+let JP_CACHE = null;
+function jpPrefs() {
+  if (JP_CACHE) return JP_CACHE;
+  try { JP_CACHE = JSON.parse(fs.readFileSync(path.join(__dirname, 'region-jp.json'), 'utf8')).prefectures || []; }
+  catch (e) { JP_CACHE = []; }
+  return JP_CACHE;
+}
+
+function jmaSky(code) {
+  const c = Number(code);
+  if (!isFinite(c)) return '';
+  if (c >= 400) return '雪';
+  if (c >= 300) return '雨';
+  if (c >= 200) return '多云';
+  if (c >= 100) return '晴';
+  return '';
+}
+
+/** 日本气象厅预报：返回 { jma:true, city, area, updated, days[], temps[] } */
+async function fetchJma(prefName) {
+  const name = String(prefName || '').trim();
+  const list = jpPrefs();
+  const p = list.find(x => name.startsWith(x.n)) || list.find(x => x.n.startsWith(name.slice(0, 3)));
+  if (!p || !p.code) throw new Error('找不到日本都道府县：' + name);
+  const j = await getJson('https://www.jma.go.jp/bosai/forecast/data/forecast/' + p.code + '.json');
+  const r0 = (j && j[0]) || {};
+  const ts = r0.timeSeries || [];
+  const wArea = ((ts[0] || {}).areas || [])[0] || {};
+  const tArea = ((ts[2] || {}).areas || [])[0] || {};
+  const codes = wArea.weatherCodes || [];
+  const times = (ts[0] || {}).timeDefines || [];
+  const temps = (tArea.temps || []).map(Number).filter(n => isFinite(n));
+  return {
+    jma: true,
+    city: p.n + (name.length > p.n.length ? name.slice(p.n.length) : ''),
+    area: (wArea.area && wArea.area.name) || p.n,
+    office: r0.publishingOffice || '',
+    updated: r0.reportDatetime || '',
+    days: codes.slice(0, 3).map((c, i) => ({ at: times[i], sky: jmaSky(c), code: c })),
+    temps,
+  };
+}
+
 async function fetchWeather(query, opts = {}) {
   const city = opts.city || extractCity(query) || readConfigCity() || '东京';
+
+  // 日本：优先用 JMA（气象厅）官方预报，粒度到都道府县
+  const rg = readRegionOverride();
+  if (rg && rg.country === '日本') {
+    try {
+      const jm = await fetchJma(rg.label || city);
+      return jm;
+    } catch (e) { /* 退回 Open-Meteo */ }
+  }
+
   const hit = await geocode(city);
   if (!hit) throw new Error('找不到这个城市：' + city);
 
@@ -175,6 +237,17 @@ async function fetchWeather(query, opts = {}) {
 
 // 拼成给模型看的事实块：数字都来自接口
 function formatForModel(w) {
+  if (w && w.jma) {
+    const days = (w.days || []).map((d, i) => {
+      const label = i === 0 ? '今日' : (i === 1 ? '明日' : '明後日');
+      const at = d.at ? '（' + String(d.at).slice(5, 10) + '）' : '';
+      return label + at + ' ' + (d.sky || '—');
+    });
+    const t = w.temps || [];
+    const tempTxt = t.length >= 2 ? '气温 ' + t[0] + '〜' + t[t.length - 1] + '℃' : '';
+    return '【日本气象厅 JMA】\n地区：' + w.city + '（' + w.area + '）\n' + days.join('\n') +
+      (tempTxt ? '\n' + tempTxt : '') + '\n更新时间：' + (w.updated || '—');
+  }
   const m = w.tomorrow || {};
   const n = w.now || {};
   const hm = (iso) => {
@@ -215,4 +288,4 @@ function isWeatherQuery(q) {
   return s.length <= 40;
 }
 
-module.exports = { fetchWeather, formatForModel, isWeatherQuery, extractCity, pmLevel, desc };
+module.exports = { fetchWeather, formatForModel, isWeatherQuery, extractCity, pmLevel, desc, fetchJma };
