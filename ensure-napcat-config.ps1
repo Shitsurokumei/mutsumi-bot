@@ -15,9 +15,27 @@ $ErrorActionPreference = 'Stop'
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
 $file = Join-Path $NapCatConfig "onebot11_$Uin.json"
+if (-not (Test-Path $NapCatConfig)) { New-Item -ItemType Directory -Path $NapCatConfig -Force | Out-Null }
 if (-not (Test-Path $file)) {
-    Write-Host "  [注意] 找不到 $file，跳过 OneBot 配置补齐" -ForegroundColor Yellow
-    exit 0
+    # 随包安装时 config 目录是干净的（包内只带 napcat.json），这里先补一份默认 OneBot 配置，
+    # 再交给下面的逻辑补齐两个 WS 客户端
+    $default = [pscustomobject]@{
+        musicSignUrl        = ''
+        enableLocalFile2Url = $false
+        parseMultMsg        = $false
+        imageDownloadProxy  = ''
+        timeout             = [pscustomobject]@{ baseTimeout = 10000; uploadSpeedKBps = 256; downloadSpeedKBps = 256; maxTimeout = 1800000 }
+        network             = [pscustomobject]@{
+            httpServers      = @()
+            httpSseServers   = @()
+            httpClients      = @()
+            websocketServers = @()
+            websocketClients = @()
+            plugins          = @()
+        }
+    }
+    [IO.File]::WriteAllText($file, ($default | ConvertTo-Json -Depth 12), $utf8NoBom)
+    Write-Host "  [OK] 已生成默认 OneBot 配置：$file" -ForegroundColor Green
 }
 
 $json = [IO.File]::ReadAllText($file, [Text.Encoding]::UTF8) | ConvertFrom-Json

@@ -798,7 +798,7 @@ async function handleCommand(ws, ev, text, s) {
 
 // ---------------- WebSocket 服务 ----------------
 // ws 依赖解析（回退链）：安装目录\node_modules\ws  >  NapCat\napcat\node_modules\ws  >  NapCat\node_modules\ws  >  node.exe 同目录  >  常规解析
-// 2.0.2 的包里没有 NapCat，所以不能写死 NapCat 路径，否则整台网关起不来
+// 旧版安装包没有 NapCat，2.0.3 起随包附带；两边布局都要兼容
 function loadWs() {
   const cands = [
     path.join(BASE, 'node_modules', 'ws'),

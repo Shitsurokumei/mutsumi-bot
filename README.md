@@ -3,7 +3,7 @@
 > 《BanG Dream!》若叶睦（Ave Mujica · Mortis）人设的 **QQ 机器人**：本地大模型 + 云端 API 双模式，
 > 带一个独立窗口控制台，能聊天、记事儿、发图、发歌、合成语音，也能被手机远程管理。
 
-![状态](https://img.shields.io/badge/version-2.0.2-7c9cff) ![平台](https://img.shields.io/badge/platform-Windows%2010%2F11-4ade80) ![许可](https://img.shields.io/badge/license-MIT-blue)
+![状态](https://img.shields.io/badge/version-2.0.3-7c9cff) ![平台](https://img.shields.io/badge/platform-Windows%2010%2F11-4ade80) ![许可](https://img.shields.io/badge/license-MIT-blue)
 
 ---
 
@@ -57,7 +57,8 @@
 
 ```powershell
 # 1. 依赖
-#    Node.js 18+、Ollama、NapCat（QQ 协议端）、可选 GPT-SoVITS(9880) / faster-whisper(9881)
+#    Node.js 18+、Ollama；可选 GPT-SoVITS(9880) / faster-whisper(9881)
+#    NapCat（QQ 协议端）已随安装包提供；仓库不含大模型与 QQ 客户端
 # 2. 取代码
 git clone <repo-url> mutsumi
 cd mutsumi
@@ -114,10 +115,21 @@ config.example.yaml       配置模板（复制为 config.yaml）
 
 ## 版本
 
-见 [更新记录.md](更新记录.md)。当前 **2.0.2**。
+见 [更新记录.md](更新记录.md)。当前 **2.0.3**。
 
 ## 许可
 
 代码以 [MIT](LICENSE) 许可发布。
 角色与作品设定（若叶睦、《BanG Dream!》、Ave Mujica 等）版权归原作者与 Bushiroad 所有，
 本项目仅为个人学习与非商业用途，相关文本不构成再分发授权。
+
+### 第三方组件
+
+| 组件 | 说明 |
+|---|---|
+| [NapCat](https://github.com/NapNeko/NapCatQQ) | QQ 协议端，遵循其仓库自身许可；安装包中随附，仓库不含 |
+| QQ NT 客户端 | 腾讯专有软件，安装包中随附仅为开箱即用，请勿单独提取或再分发 |
+| `ws` / `silk-wasm` | npm 依赖，MIT |
+
+安装目录里的 `config.yaml`、`panel-data/`、`memory/`、`NapCat/napcat/config/`
+含 API Key、控制台口令与聊天记录，转交或分发前请先清空。
