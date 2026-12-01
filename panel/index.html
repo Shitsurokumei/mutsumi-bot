@@ -212,6 +212,22 @@
         <div id="apiList" class="api-list"><p class="muted small">加载中…</p></div>
         <p class="muted small">Key 只存在本机 <code>panel-data\providers.json</code>，不写 config.yaml；Key 输入框留空表示沿用已保存的。</p>
       </section>
+
+      <section class="panel">
+        <h2>中转站 / 自定义服务商 <span class="muted small">OpenAI 兼容（POST /v1/chat/completions）</span></h2>
+        <div id="relayList" class="api-list"><p class="muted small">加载中…</p></div>
+        <div class="toolbar wrap">
+          <input id="relayLabel" placeholder="名称，如 中转A" style="flex:0 1 130px">
+          <input id="relayBase" placeholder="Base URL，如 https://api.xxx.com/v1" style="flex:1 1 240px">
+          <input id="relayKey" placeholder="API Key" style="flex:1 1 160px">
+        </div>
+        <div class="toolbar wrap">
+          <input id="relayModels" placeholder="模型名，逗号分隔，如 gpt-4o-mini, deepseek-chat" style="flex:1 1 320px">
+          <button id="relayAdd" class="primary">添加 / 更新</button>
+          <span id="relayMsg" class="muted small"></span>
+        </div>
+        <p class="muted small">保存后回到上面「API 服务」就能选它的模型并切换；机器人会自动优先用本地模型，本地不可用时落到这里。</p>
+      </section>
     </section>
 
     <!-- 搜索记录 -->

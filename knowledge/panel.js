@@ -643,6 +643,32 @@ function start(opts = {}) {
         try { return sendJson(res, 200, { ok: true, data: await actions.providers() }); }
         catch (e) { return sendJson(res, 200, { ok: false, error: e.message }); }
       }
+
+      // ---- 中转站 / 自定义服务商（OpenAI 兼容）----
+      if (p === '/api/providers/custom') {
+        const file = path.join(ROOT, 'panel-data', 'providers.json');
+        const readAll = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch (e) { return {}; } };
+        if (req.method === 'GET') {
+          const all = readAll();
+          const list = Object.keys(all)
+            .filter((k) => all[k] && all[k].custom)
+            .map((k) => ({ id: k, label: all[k].label || k, base: all[k].base || '', hasKey: !!all[k].key, models: all[k].models || [] }));
+          return sendJson(res, 200, { ok: true, list });
+        }
+        const b = await readBody(req);
+        let id = String(b.id || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+        if (!id) id = 'relay' + Date.now().toString(36).slice(-4);
+        const base = String(b.base || '').trim().replace(/\/+$/, '');
+        if (!/^https?:\/\//i.test(base)) return sendJson(res, 400, { ok: false, error: 'Base URL 要以 http(s):// 开头' });
+        const key = String(b.key || '').trim();
+        const models = String(b.models || '').split(/[,\uff0c\s]+/).map((s) => s.trim()).filter(Boolean);
+        const all = readAll();
+        all[id] = { label: String(b.label || b.id || id).trim() || id, base, key, models, custom: true };
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, JSON.stringify(all, null, 2), 'utf8');
+        store.audit({ who: user, ip, action: 'provider-custom', target: id, detail: base.slice(0, 80) });
+        return sendJson(res, 200, { ok: true, id, models });
+      }
       if (p === '/api/providers/save' && req.method === 'POST') {
         const b = await readBody(req);
         try {

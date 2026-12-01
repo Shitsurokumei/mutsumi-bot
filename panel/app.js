@@ -413,7 +413,47 @@ async function loadApi() {
     renderApi(j.data);
     apiMsg('');
   } catch (e) { apiMsg('读取失败：' + e.message); }
+  loadRelays();
 }
+
+// ---------------- 中转站 ----------------
+async function loadRelays() {
+  const box = $('#relayList');
+  if (!box) return;
+  try {
+    const j = await fetch('/api/providers/custom').then(r => r.json());
+    if (!j.ok) throw new Error(j.error || '读取失败');
+    const list = j.list || [];
+    box.innerHTML = list.length ? list.map(r =>
+      '<div class="api-item"><b>' + escapeHtml(r.label) + '</b>' + (r.hasKey ? '' : ' <span class="muted small">（未填 Key）</span>') +
+      '<div class="muted small">' + escapeHtml(r.base) + '</div>' +
+      '<div class="muted small">模型：' + escapeHtml((r.models || []).join('、') || '（未填）') + '</div></div>'
+    ).join('') : '<p class="muted small">还没有中转站。下面填一下就能加。</p>';
+  } catch (e) { box.innerHTML = '<p class="muted small">读取失败：' + escapeHtml(e.message) + '</p>'; }
+}
+
+async function addRelay() {
+  const body = {
+    label: $('#relayLabel').value.trim(),
+    base: $('#relayBase').value.trim(),
+    key: $('#relayKey').value.trim(),
+    models: $('#relayModels').value.trim(),
+  };
+  if (!body.base) { $('#relayMsg').textContent = 'Base URL 必填'; return; }
+  $('#relayMsg').textContent = '保存中…';
+  try {
+    const j = await fetch('/api/providers/custom', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }).then(r => r.json());
+    if (!j.ok) throw new Error(j.error || '保存失败');
+    $('#relayMsg').textContent = '已保存：' + j.id + '（模型 ' + (j.models || []).join('、') + '）';
+    $('#relayLabel').value = ''; $('#relayBase').value = ''; $('#relayKey').value = ''; $('#relayModels').value = '';
+    loadRelays();
+    setTimeout(loadApi, 600);
+  } catch (e) { $('#relayMsg').textContent = '保存失败：' + e.message; }
+}
+
+if ($('#relayAdd')) $('#relayAdd').addEventListener('click', addRelay);
 
 async function apiSwitch(id, model) {
   if (!model) { apiMsg('先选一个模型'); return; }
@@ -1387,15 +1427,23 @@ function wxLabel() {
 }
 
 async function loadWeatherPage() {
-  const c = ($('#wxCountry') && $('#wxCountry').value) || 'cn';
-  wxState.country = c;
-  $('#wxMsg').textContent = '加载中…';
-  const tops = await wxList(c, 'top');
-  wxFill($('#wxTop'), tops, '省 / 都道府县', wxState.top);
-  if (!wxState.top || tops.indexOf(wxState.top) < 0) wxState.top = tops[0] || '';
-  wxFill($('#wxTop'), tops, '省 / 都道府县', wxState.top);
-  await wxLoadSecond();
-  $('#wxMsg').textContent = '共 ' + tops.length + ' 个一级地区，已选：' + (wxLabel() || '（未选）');
+  try {
+    const c = ($('#wxCountry') && $('#wxCountry').value) || 'cn';
+    wxState.country = c;
+    $('#wxMsg').textContent = '加载中…';
+    const tops = await wxList(c, 'top');
+    if (!tops.length) {
+      $('#wxMsg').textContent = '没拿到地区数据（控制台可能还是旧进程，重启控制台或看诊断页）';
+      return;
+    }
+    wxFill($('#wxTop'), tops, '省 / 都道府县', wxState.top);
+    if (!wxState.top || tops.indexOf(wxState.top) < 0) wxState.top = tops[0] || '';
+    wxFill($('#wxTop'), tops, '省 / 都道府县', wxState.top);
+    await wxLoadSecond();
+    $('#wxMsg').textContent = '共 ' + tops.length + ' 个一级地区，已选：' + (wxLabel() || '（未选）');
+  } catch (e) {
+    $('#wxMsg').textContent = '加载失败：' + e.message;
+  }
 }
 
 async function wxLoadSecond() {
