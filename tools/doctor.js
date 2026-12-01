@@ -49,8 +49,13 @@ function probeHttp(url, timeoutMs) {
   return new Promise((resolve) => {
     const t0 = Date.now();
     let req;
+    let mod = http;
     try {
-      req = http.get(url, (res) => {
+      const u = new URL(url);
+      mod = u.protocol === 'https:' ? require('https') : http;
+    } catch (e) { return resolve({ ok: false, status: 0, ms: 0, error: 'URL 不合法' }); }
+    try {
+      req = mod.get(url, (res) => {
         let d = '';
         res.setEncoding('utf8');
         res.on('data', (c) => { d += c; if (d.length > 200000) req.destroy(); });
