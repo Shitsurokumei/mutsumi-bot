@@ -39,8 +39,8 @@ function savePos() {
 function createWindow() {
   const pos = loadPos();
   const wa = screen.getPrimaryDisplay().workArea;
-  const w = pos.w || 380;
-  const h = pos.h || 560;
+  const w = pos.w || 190;
+  const h = pos.h || 280;
   const x = Math.max(wa.x, Math.min(pos.x == null ? wa.x + wa.width - w - 40 : pos.x, wa.x + wa.width - w));
   const y = Math.max(wa.y, Math.min(pos.y == null ? wa.y + wa.height - h - 60 : pos.y, wa.y + wa.height - h));
 

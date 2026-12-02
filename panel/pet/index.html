@@ -20,7 +20,7 @@
     white-space: pre-wrap;
   }
   #bubble.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
-  #hint {
+  @media (max-width: 260px) { #bubble { font-size: 12px; padding: 7px 10px; } }\n  #hint {
     position: absolute; left: 0; right: 0; bottom: 6px; text-align: center;
     font: 12px/1.4 "Microsoft YaHei", system-ui; color: rgba(27,34,48,.45); pointer-events: none;
   }
