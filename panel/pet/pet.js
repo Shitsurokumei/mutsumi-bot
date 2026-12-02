@@ -12,6 +12,31 @@
   var MODEL_URL = q.get('model') || 'model/model.model3.json';
   var UPPER = q.get('upper') !== '0';
   var ZOOM = Number(q.get('zoom') || 1);
+  // ↑↓ 调缩放、←→ 调垂直偏移；值存 localStorage，刷新不丢
+  var UP_SCALE = Number(localStorage.getItem('pet_up_scale') || 0) || 3.0;
+  var UP_OFFSET = Number(localStorage.getItem('pet_up_offset') || 0);
+  var hud = null;
+  function showHud() {
+    if (!hud) {
+      hud = document.createElement('div');
+      hud.style.cssText = 'position:absolute;left:8px;top:8px;padding:6px 9px;border-radius:8px;background:rgba(27,34,48,.82);color:#fff;font:12px/1.4 Consolas,monospace;z-index:9';
+      document.body.appendChild(hud);
+    }
+    if (q.get('hud') !== '1') { hud.style.display = 'none'; } else { hud.style.display = 'block'; }
+    hud.textContent = 'scale=' + UP_SCALE.toFixed(2) + '  offset=' + UP_OFFSET.toFixed(2) + 'H';
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowUp') UP_SCALE = Math.min(4, UP_SCALE + 0.05);
+    else if (e.key === 'ArrowDown') UP_SCALE = Math.max(1, UP_SCALE - 0.05);
+    else if (e.key === 'ArrowLeft') UP_OFFSET = Math.max(-0.5, UP_OFFSET - 0.01);
+    else if (e.key === 'ArrowRight') UP_OFFSET = Math.min(0.5, UP_OFFSET + 0.01);
+    else return;
+    e.preventDefault();
+    localStorage.setItem('pet_up_scale', UP_SCALE.toFixed(2));
+    localStorage.setItem('pet_up_offset', UP_OFFSET.toFixed(3));
+    showHud();
+    if (window.petRelayout) window.petRelayout();
+  });
   var OVERLAY = q.get('overlay') === '1';
   if (OVERLAY) document.body.classList.add('overlay');
 
@@ -71,13 +96,20 @@
         var H = app.renderer.height / app.renderer.resolution;
         var mh = model.internalModel.height || model.height || 1000;
         var mw = model.internalModel.width || model.width || 1000;
-        var scale = UPPER ? (H * 1.72 / mh) : (H * 0.92 / mh);
+        var scale = UPPER ? (H * UP_SCALE / mh) : (H * 0.92 / mh);
         scale *= ZOOM;
         model.scale.set(scale);
         model.anchor.set(0.5, UPPER ? 0 : 1);
-        model.position.set(W * 0.5, UPPER ? H * 0.03 : H * 0.98);
+        model.position.set(W * 0.5, UPPER ? H * (0.02 + UP_OFFSET) : H * 0.98);
+        try {
+          if (window.chrome && window.chrome.webview) {
+            window.chrome.webview.postMessage(JSON.stringify({ type: 'log', msg: 'layout W=' + W + ' H=' + H + ' mw=' + mw + ' mh=' + mh + ' scale=' + scale.toFixed(4) + ' upper=' + UPPER }));
+          }
+        } catch (e) {}
       }
       layout();
+      window.petRelayout = layout;
+      showHud();
       window.addEventListener('resize', function () {
         app.renderer.resize(stage.clientWidth, stage.clientHeight);
         layout();

@@ -94,6 +94,13 @@ static class PetApp
 
         win.Shown += async delegate
         {
+            // 句柄建立后按物理像素重设一次尺寸（避开 DPI 自动缩放）
+            try
+            {
+                win.ClientSize = new Size(380, 560);
+                Log("client size set to " + win.ClientSize.Width + "x" + win.ClientSize.Height);
+            }
+            catch (Exception) { }
             // 句柄建立后再强制置顶（构造时设 TopMost 经常不生效）
             try
             {
@@ -116,7 +123,7 @@ static class PetApp
                     SetWindowPos(win.Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
                 }
                 catch (Exception) { }
-                if (ticks >= 10) { keeper.Stop(); keeper.Dispose(); }
+                if (ticks >= 100000) { keeper.Stop(); keeper.Dispose(); }
             };
             keeper.Start();
             try
@@ -183,6 +190,19 @@ static class PetApp
             else if (raw.IndexOf("\"click\"") >= 0)
             {
                 // 预留：之后接 TTS 出声
+            }
+            else if (raw.IndexOf("\"log\"") >= 0)
+            {
+                int k = raw.IndexOf("\"msg\"");
+                if (k >= 0)
+                {
+                    int c = raw.IndexOf(':', k);
+                    if (c > 0)
+                    {
+                        string rest = raw.Substring(c + 1).Trim();
+                        Log("js: " + rest.TrimEnd('}', '\r', '\n').Trim('"'));
+                    }
+                }
             }
         }
         catch (Exception) { }
