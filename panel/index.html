@@ -86,6 +86,10 @@
         <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/></svg>
         实时日志
       </button>
+      <button class="nav-item" data-group="content" data-page="interact" data-title="互动">
+        <svg viewBox="0 0 24 24"><path d="M12 21s-7-4.35-9.5-9A5.5 5.5 0 0 1 12 5.5 5.5 5.5 0 0 1 21.5 12c-2.5 4.65-9.5 9-9.5 9z"/></svg>
+        互动
+      </button>
       <button class="nav-item" data-group="system" data-page="collab" data-title="协作">
         <svg viewBox="0 0 24 24"><circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M2 19c0-3 3-5 6-5s6 2 6 5M14 19c0-2 2-4 4-4s4 2 4 4"/></svg>
         协作
@@ -346,6 +350,36 @@
           <thead><tr><th>时间</th><th>角色</th><th>内容</th></tr></thead>
           <tbody></tbody>
         </table>
+      </section>
+    </section>
+
+    <!-- 互动（戳一戳） -->
+    <section class="page" id="page-interact">
+      <section class="panel">
+        <h2>戳一戳互动 <span class="muted small">被戳就回一句，并且戳回去</span></h2>
+        <div class="toolbar wrap">
+          <label class="muted small"><input type="checkbox" id="pkEnable"> 启用</label>
+          <label class="muted small"><input type="checkbox" id="pkBack"> 每次被戳都戳回去</label>
+          <label class="muted small">冷却 <input id="pkCool" type="number" value="3" style="width:70px"> 秒</label>
+          <button id="pkSave" class="primary">保存</button>
+          <span id="pkMsg" class="muted small"></span>
+        </div>
+        <p class="muted small" id="pkStats"></p>
+      </section>
+
+      <section class="panel">
+        <h2>陌生人 A <span class="muted small">不在好友列表里的人</span></h2>
+        <textarea id="pkStranger" rows="5" style="width:100%;box-sizing:border-box" placeholder="一行一句"></textarea>
+      </section>
+
+      <section class="panel">
+        <h2>好友 B <span class="muted small">好友列表里的其他人</span></h2>
+        <textarea id="pkFriend" rows="5" style="width:100%;box-sizing:border-box" placeholder="一行一句"></textarea>
+      </section>
+
+      <section class="panel">
+        <h2>主人 C <span class="muted small">main-qq.txt 里的那个号</span></h2>
+        <textarea id="pkMaster" rows="6" style="width:100%;box-sizing:border-box" placeholder="一行一句"></textarea>
       </section>
     </section>
 

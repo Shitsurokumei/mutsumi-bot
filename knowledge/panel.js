@@ -287,6 +287,27 @@ function start(opts = {}) {
         }
       }
 
+      // ---- 戳一戳互动 ----
+      if (p === '/api/interaction') {
+        let poke = null;
+        try { poke = require(path.join(__dirname, 'poke.js')); } catch (e) {}
+        if (!poke) return sendJson(res, 200, { ok: false, error: '没有互动模块' });
+        if (req.method === 'GET') return sendJson(res, 200, { ok: true, cfg: poke.load() });
+        const b = await readBody(req);
+        const split = (s) => String(s || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+        const prev = poke.load();
+        const cfg = {
+          enable: !!b.enable,
+          pokeBack: !!b.pokeBack,
+          cooldownSec: Math.max(0, Math.min(60, Number(b.cooldownSec) || 0)),
+          lines: { stranger: split(b.stranger), friend: split(b.friend), master: split(b.master) },
+          stats: prev.stats || { stranger: 0, friend: 0, master: 0 },
+        };
+        poke.save(cfg);
+        store.audit({ who: user, ip, action: 'interaction', target: 'poke', detail: 'enable=' + cfg.enable });
+        return sendJson(res, 200, { ok: true, cfg });
+      }
+
       // ---- 失败归因（搜索 / 搜歌 / TTS / 模型）----
       if (p === '/api/faults') {
         let fm = null;

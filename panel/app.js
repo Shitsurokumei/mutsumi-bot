@@ -72,6 +72,7 @@ function showPage(id) {
     if (id === 'diag') { loadDiag(); loadFaults(); }
     if (id === 'weather') { initWeather(); loadWeatherPage(); }
     if (id === 'collab') loadCollab();
+    if (id === 'interact') loadInteraction();
     if (id === 'stats') loadUsage();
   }
 }
@@ -1603,6 +1604,46 @@ async function saveCollab() {
 }
 
 if ($('#clSave')) $('#clSave').addEventListener('click', saveCollab);
+
+// ---------------- 戳一戳互动 ----------------
+async function loadInteraction() {
+  try {
+    const j = await fetch('/api/interaction').then(r => r.json());
+    if (!j.ok) throw new Error(j.error || '读取失败');
+    const c = j.cfg || {};
+    $('#pkEnable').checked = c.enable !== false;
+    $('#pkBack').checked = c.pokeBack !== false;
+    $('#pkCool').value = (c.cooldownSec == null ? 3 : c.cooldownSec);
+    const L = c.lines || {};
+    $('#pkStranger').value = (L.stranger || []).join('\n');
+    $('#pkFriend').value = (L.friend || []).join('\n');
+    $('#pkMaster').value = (L.master || []).join('\n');
+    const s = c.stats || {};
+    $('#pkStats').textContent = '被戳次数：陌生人 ' + (s.stranger || 0) + '｜好友 ' + (s.friend || 0) + '｜主人 ' + (s.master || 0);
+  } catch (e) { $('#pkMsg').textContent = '读取失败：' + e.message; }
+}
+
+async function saveInteraction() {
+  const body = {
+    enable: $('#pkEnable').checked,
+    pokeBack: $('#pkBack').checked,
+    cooldownSec: $('#pkCool').value,
+    stranger: $('#pkStranger').value,
+    friend: $('#pkFriend').value,
+    master: $('#pkMaster').value,
+  };
+  try {
+    const j = await fetch('/api/interaction', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }).then(r => r.json());
+    if (!j.ok) throw new Error(j.error || '保存失败');
+    $('#pkMsg').textContent = '已保存（下一条生效）';
+    const s = (j.cfg && j.cfg.stats) || {};
+    $('#pkStats').textContent = '被戳次数：陌生人 ' + (s.stranger || 0) + '｜好友 ' + (s.friend || 0) + '｜主人 ' + (s.master || 0);
+  } catch (e) { $('#pkMsg').textContent = '保存失败：' + e.message; }
+}
+
+if ($('#pkSave')) $('#pkSave').addEventListener('click', saveInteraction);
 
 async function loadFaults() {
   try {

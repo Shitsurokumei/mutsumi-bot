@@ -28,6 +28,7 @@ const CFG_PATH = path.join(BASE, 'config.yaml');
 const LOGFILE = path.join(KNOW_DIR, 'gateway.log');
 const { parseKeywords, matchKeyword } = require(path.join(KNOW_DIR, 'keyword-gate.js'));
 const Models = require(path.join(KNOW_DIR, 'models.js'));
+const Poke = require(path.join(KNOW_DIR, 'poke.js'));
 const Collab = require(path.join(KNOW_DIR, 'collab.js'));
 const collab = Collab.createCollab({ cfg: {}, log: (s) => { try { log(s); } catch (e) {} } });
 // 优先用包内 tools\ffmpeg（九宫格拼图 / 音频转换都靠它）
@@ -854,6 +855,66 @@ function callAction(ws, action, params, timeoutMs = 8000) {
   });
 }
 
+// ---------------- 戳一戳 -------------
+let friendCache = null, friendAt = 0;
+let mainQQ = '';
+try { mainQQ = String(fs.readFileSync(path.join(BASE, 'main-qq.txt'), 'utf8')).trim(); } catch (e) {}
+if (process.env.QQBOT_MAIN_QQ) mainQQ = String(process.env.QQBOT_MAIN_QQ).trim();
+
+async function isFriendQQ(ws, uid) {
+  if (!friendCache || Date.now() - friendAt > 10 * 60 * 1000) {
+    try {
+      const r = await callAction(ws, 'get_friend_list', {});
+      const list = Array.isArray(r) ? r : ((r && (r.data || r.friends)) || []);
+      if (list && list.length) {
+        friendCache = new Set(list.map((x) => String(x.user_id || x.uin || '')));
+        friendAt = Date.now();
+      } else {
+        // 空列表/接口未就绪：不缓存，下次戳再问一次（否则会把所有好友误判成陌生人）
+        friendCache = new Set();
+        friendAt = 0;
+      }
+    } catch (e) { friendCache = friendCache || new Set(); }
+  }
+  return friendCache.has(String(uid));
+}
+
+const pokeCooldown = new Map();
+
+async function handlePoke(ws, ev) {
+  try {
+    const cfg = Poke.load();
+    if (!cfg.enable) return;
+    if (String(ev.target_id || '') !== String(ev.self_id || '')) return;   // 戳的不是我
+    const uid = String(ev.user_id || '');
+    if (!uid) return;
+
+    const last = pokeCooldown.get(uid) || 0;
+    if (Date.now() - last < (cfg.cooldownSec || 0) * 1000) return;
+    pokeCooldown.set(uid, Date.now());
+
+    const isGroup = Boolean(ev.group_id);
+    const cat = (mainQQ && uid === mainQQ) ? 'master' : ((await isFriendQQ(ws, uid)) ? 'friend' : 'stranger');
+
+    // 先戳回去
+    if (cfg.pokeBack) {
+      const params = isGroup ? { group_id: ev.group_id, user_id: uid } : { user_id: uid };
+      const ok = await sendAction(ws, isGroup ? 'group_poke' : 'friend_poke', params);
+      if (!ok) await sendAction(ws, 'send_poke', params);
+    }
+
+    const text = Poke.pick(cat);
+    Poke.bump(cat);
+    if (text) {
+      const params = isGroup
+        ? { group_id: ev.group_id, message: [{ type: 'text', data: { text } }] }
+        : { user_id: uid, message: [{ type: 'text', data: { text } }] };
+      await sendAction(ws, isGroup ? 'send_group_msg' : 'send_private_msg', params);
+    }
+    log(`戳一戳：${uid}（${cat}）→ ${text}`);
+  } catch (e) { log('戳一戳处理失败: ' + e.message); }
+}
+
 async function reply(ws, ev, text) {
   const chunks = splitText(String(text || '').trim(), CFG.maxReplyChars);
   for (let i = 0; i < chunks.length; i++) {
@@ -956,6 +1017,10 @@ wss.on('connection', (ws, req) => {
   ws.on('message', async raw => {
     let ev;
     try { ev = JSON.parse(raw.toString()); } catch { return; }
+    if (ev.post_type === 'notice' && ev.notice_type === 'notify' && ev.sub_type === 'poke') {
+      handlePoke(ws, ev);
+      return;
+    }
     if (ev.post_type !== 'message') return;
 
     maybeReloadCfg();      // 面板改过配置/覆盖层的话，这一条就用新值
