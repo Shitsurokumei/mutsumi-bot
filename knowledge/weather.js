@@ -133,27 +133,43 @@ function jmaSky(code) {
   return '';
 }
 
+/** 简体→日文汉字：用户可能输入「东京都新宿区」，数据里是「東京都新宿区」 */
+function toTradJp(s) {
+  const map = {
+    '东': '東', '广': '広', '岛': '島', '滨': '浜', '冈': '岡', '泽': '沢', '边': '辺', '铁': '鉄',
+    '爱': '愛', '长': '長', '贺': '賀', '宫': '宮', '儿': '児', '盐': '塩', '后': '後', '丰': '豊',
+    '鸟': '鳥', '龙': '竜', '德': '徳', '总': '総', '涩': '渋', '叶': '葉', '陆': '陸', '岛': '島',
+  };
+  return String(s || '').replace(/[东广岛滨冈泽边铁爱长贺宫儿盐后丰鸟龙德总涩叶陆]/g, (c) => map[c] || c);
+}
+
 /** 日本气象厅预报：返回 { jma:true, city, area, updated, days[], temps[] } */
 async function fetchJma(prefName) {
-  const name = String(prefName || '').trim();
+  const raw = String(prefName || '').trim();
+  const name = toTradJp(raw);
   const list = jpPrefs();
-  const p = list.find(x => name.startsWith(x.n)) || list.find(x => x.n.startsWith(name.slice(0, 3)));
-  if (!p || !p.code) throw new Error('找不到日本都道府县：' + name);
+  const p = list.find(x => name.startsWith(x.n))
+    || list.find(x => x.n.startsWith(name.slice(0, 2)))
+    || list.find(x => name.indexOf(x.n.slice(0, 2)) === 0);
+  if (!p || !p.code) throw new Error('找不到日本都道府县：' + raw);
   const j = await getJson('https://www.jma.go.jp/bosai/forecast/data/forecast/' + p.code + '.json');
   const r0 = (j && j[0]) || {};
   const ts = r0.timeSeries || [];
   const wArea = ((ts[0] || {}).areas || [])[0] || {};
+  const pArea = ((ts[1] || {}).areas || [])[0] || {};
   const tArea = ((ts[2] || {}).areas || [])[0] || {};
   const codes = wArea.weatherCodes || [];
   const times = (ts[0] || {}).timeDefines || [];
+  const pops = (pArea.pops || []).map(Number).filter(n => isFinite(n));
   const temps = (tArea.temps || []).map(Number).filter(n => isFinite(n));
   return {
     jma: true,
-    city: p.n + (name.length > p.n.length ? name.slice(p.n.length) : ''),
+    city: raw + (raw.indexOf(p.n) === 0 ? '' : ''),
     area: (wArea.area && wArea.area.name) || p.n,
     office: r0.publishingOffice || '',
     updated: r0.reportDatetime || '',
     days: codes.slice(0, 3).map((c, i) => ({ at: times[i], sky: jmaSky(c), code: c })),
+    pops,
     temps,
   };
 }
@@ -171,7 +187,11 @@ async function fetchWeather(query, opts = {}) {
   }
 
   const hit = await geocode(city);
-  if (!hit) throw new Error('找不到这个城市：' + city);
+  if (!hit) {
+    // Open-Meteo 不认日文地名时，用 JMA 再试一次（东京都新宿区 / 東京都新宿区 都行）
+    try { return await fetchJma(city); } catch (e2) { }
+    throw new Error('找不到这个城市：' + city);
+  }
 
   const lat = hit.latitude;
   const lon = hit.longitude;
@@ -245,8 +265,11 @@ function formatForModel(w) {
     });
     const t = w.temps || [];
     const tempTxt = t.length >= 2 ? '气温 ' + t[0] + '〜' + t[t.length - 1] + '℃' : '';
+    const p = (w.pops || []).filter(n => isFinite(n));
+    const popTxt = p.length ? '降水概率 ' + Math.max.apply(null, p) + '%' : '';
     return '【日本气象厅 JMA】\n地区：' + w.city + '（' + w.area + '）\n' + days.join('\n') +
-      (tempTxt ? '\n' + tempTxt : '') + '\n更新时间：' + (w.updated || '—');
+      (tempTxt ? '\n' + tempTxt : '') + (popTxt ? '\n' + popTxt : '') +
+      '\n更新时间：' + (w.updated || '—');
   }
   const m = w.tomorrow || {};
   const n = w.now || {};

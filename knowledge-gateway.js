@@ -1145,12 +1145,17 @@ wss.on('connection', (ws, req) => {
       log(`语音转文字（${Date.now() - tm}ms）：${stt.slice(0, 40)}`);
     }
 
-    // 图片：只记住「最近一张」，等用户明确说"看看这张"再调视觉模型（省显存、不抢话）
+    // 图片：只记住「最近一张」，等用户明确提到图/照片时再调视觉模型
     let visionHit = false;
     let visionAsk = '';
     {
       const vm = text.match(/^(?:看看(?:这张|这个|这张图|一下|图)|识图|识一下图|认一下|这是什么|图里(?:是|有)什么|看看图片?)\s*[：:，,、]?\s*([\s\S]{0,40})$/);
       if (vm) { visionHit = true; visionAsk = (vm[1] || '').trim(); }
+      // 宽口径：只要这句话是在问图（短句 + 带图/照片/图片字样），就当成识图
+      if (!visionHit && s.lastImage && text.length <= 40 && /(图|照片|图片|画面|截图)/.test(text)) {
+        visionHit = true;
+        visionAsk = text.replace(/[（(].*?[）)]/g, '').trim();
+      }
     }
     if (visionHit) {
       if (!mediaMod) { await reply(ws, ev, '……现在看不了图。'); return; }
@@ -1193,17 +1198,30 @@ wss.on('connection', (ws, req) => {
           try {
             const w = await weatherMod.fetchWeather(q);
             searchBlock = weatherMod.formatForModel(w);
-            searchBlock += '\n\n【回答要求】（总长 150 字以内，分四段，段间空一行）\n' +
-              '第 1 段·现在：天气、气温、体感、湿度、风（一句话说完）；\n' +
-              '第 2 段·明天：最高/最低温、降水概率、日出日落；\n' +
-              '第 3 段·空气：照抄数据块里的 PM2.5 数值与等级，不要自己判断；\n' +
-              '第 4 段·建议：以「建议」开头，40~70 字（不足 40 字就重写），具体到穿什么、带不带伞/防晒、适不适合出门；\n' +
-              '最后单独一行写「（来源：Open-Meteo 天气预报、Open-Meteo 空气质量）」，不要塞进任何一段里。';
+            if (w.jma) {
+              // 日本气象厅：没有 PM2.5/日落，改用三段要求，保留「建议」段
+              searchBlock += '\n\n【回答要求】（总长 150 字以内，分三段，段间空一行）\n' +
+                '第 1 段·现在：今天的天气与气温（一句话说完，用数据块里的数）；\n' +
+                '第 2 段·明天：天气、气温、降水概率（照抄数据，不要自己编）；\n' +
+                '第 3 段·建议：以「建议」开头，40~70 字，具体到穿什么、带不带伞、适不适合出门；\n' +
+                '最后单独一行写「（来源：日本气象厅 JMA）」，不要塞进任何一段里。';
+            } else {
+              searchBlock += '\n\n【回答要求】（总长 150 字以内，分四段，段间空一行）\n' +
+                '第 1 段·现在：天气、气温、体感、湿度、风（一句话说完）；\n' +
+                '第 2 段·明天：最高/最低温、降水概率、日出日落；\n' +
+                '第 3 段·空气：照抄数据块里的 PM2.5 数值与等级，不要自己判断；\n' +
+                '第 4 段·建议：以「建议」开头，40~70 字（不足 40 字就重写），具体到穿什么、带不带伞/防晒、适不适合出门；\n' +
+                '最后单独一行写「（来源：Open-Meteo 天气预报、Open-Meteo 空气质量）」，不要塞进任何一段里。';
+            }
             text = q;
             weatherVoice = true;
             log(`天气检索「${q}」→ ${w.city} / ${Date.now() - t0s}ms`);
             appendSearchLog({ kind: 'weather', q, n: 1, ms: Date.now() - t0s, mode: ev.message_type, target: ev.message_type === 'group' ? ev.group_id : ev.user_id });
-            log('天气事实：' + w.city + ' 现在 ' + w.now.temp + '°C，最高 ' + w.today.max + '，最低 ' + w.today.min + '，PM2.5 ' + w.air.pm25);
+            if (w.jma) {
+              log('天气事实：' + w.city + ' 今日 ' + ((w.days && w.days[0] && w.days[0].sky) || '—') + '，来源 JMA');
+            } else {
+              log('天气事实：' + w.city + ' 现在 ' + w.now.temp + '°C，最高 ' + w.today.max + '，最低 ' + w.today.min + '，PM2.5 ' + w.air.pm25);
+            }
           } catch (e) {
             log('天气检索失败，退回网页搜索: ' + e.message);
           }
