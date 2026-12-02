@@ -542,3 +542,84 @@ body[data-page]::after { opacity: 1; }
 .api-model-cell { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .api-model-cell select { width: 100%; }
 .api-model-custom { font-size: 12px; padding: 5px 8px; }
+
+/* ============================================================
+   交互反馈 & 细节美化（2.1.0）
+   ============================================================ */
+button {
+  transition: background .16s, border-color .16s, box-shadow .16s, color .16s, transform .08s;
+  will-change: transform;
+}
+button:hover:not(:disabled) { transform: translateY(-1px); }
+button:active:not(:disabled) { transform: translateY(0) scale(.975); }
+button:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(107, 138, 253, .28); }
+button:disabled { opacity: .55; cursor: not-allowed; transform: none !important; box-shadow: none !important; }
+
+/* 按下的水波（纯 CSS，不需要额外节点） */
+button { position: relative; overflow: hidden; }
+button::after {
+  content: ''; position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; border-radius: 50%;
+  background: rgba(107, 138, 253, .35); transform: translate(-50%, -50%) scale(0); opacity: 0;
+  pointer-events: none;
+}
+button:active:not(:disabled)::after { animation: btn-ripple .45s ease-out; }
+@keyframes btn-ripple {
+  from { transform: translate(-50%, -50%) scale(0); opacity: .55; }
+  to { transform: translate(-50%, -50%) scale(28); opacity: 0; }
+}
+
+/* 加载中：文字藏起来，中间转圈 */
+button.is-busy { color: transparent !important; pointer-events: none; }
+button.is-busy::before {
+  content: ''; position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px;
+  border-radius: 50%; border: 2px solid rgba(255, 255, 255, .45); border-top-color: #fff;
+  animation: btn-spin .7s linear infinite; z-index: 2;
+}
+button.ghost.is-busy::before { border-color: rgba(107, 138, 253, .3); border-top-color: var(--accent); }
+@keyframes btn-spin { to { transform: rotate(360deg); } }
+
+/* 表单控件：悬停与禁用 */
+input:hover:not(:disabled):not(:focus), select:hover:not(:disabled):not(:focus), textarea:hover:not(:disabled):not(:focus) {
+  border-color: rgba(107, 138, 253, .45); background: rgba(255, 255, 255, .9);
+}
+input:disabled, select:disabled, textarea:disabled { opacity: .6; cursor: not-allowed; }
+input[type="checkbox"], input[type="radio"] { accent-color: var(--accent); cursor: pointer; }
+label { cursor: pointer; }
+
+/* 卡片 / 条目悬浮 */
+.api-item, .diag-item, .diag-card, .reminder-item, .know-item {
+  transition: border-color .16s, box-shadow .16s, transform .16s, background .16s;
+}
+.api-item:hover, .diag-card:hover, .reminder-item:hover, .know-item:hover {
+  border-color: rgba(107, 138, 253, .38);
+  box-shadow: 0 8px 20px rgba(17, 24, 39, .08);
+  transform: translateY(-1px);
+}
+
+/* 页面切换：轻微上浮淡入 */
+.page { animation: page-in .2s ease; }
+@keyframes page-in { from { opacity: .55; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* 滚动条 */
+* { scrollbar-width: thin; scrollbar-color: rgba(107, 138, 253, .35) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+  background: rgba(107, 138, 253, .28); border-radius: 9px; border: 2px solid transparent; background-clip: padding-box;
+}
+::-webkit-scrollbar-thumb:hover { background: rgba(107, 138, 253, .48); background-clip: padding-box; }
+
+/* Toast */
+#toastBox { position: fixed; right: 18px; bottom: 18px; display: flex; flex-direction: column; gap: 8px; z-index: 99999; pointer-events: none; }
+.toast {
+  min-width: 170px; max-width: 380px; padding: 10px 13px; border-radius: 11px; font-size: 13px; line-height: 1.5;
+  color: #fff; background: rgba(27, 34, 48, .93); box-shadow: 0 10px 26px rgba(17, 24, 39, .25);
+  opacity: 0; transform: translateY(8px); transition: opacity .18s, transform .18s;
+}
+.toast.show { opacity: 1; transform: translateY(0); }
+.toast.ok { background: rgba(22, 163, 74, .95); }
+.toast.bad { background: rgba(220, 38, 38, .95); }
+.toast.warn { background: rgba(217, 119, 6, .95); }
+
+/* 空状态 / 只读提示 */
+.muted.small { line-height: 1.6; }

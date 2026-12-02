@@ -4,6 +4,33 @@
 const $ = s => document.querySelector(s);
 const state = { status: null, es: null, logs: [], timer: null, editing: null, pluginSig: '' };
 
+// ---------------- 交互反馈：Toast / 按钮加载态 ----------------
+function toast(msg, type) {
+  try {
+    const box = document.getElementById('toastBox');
+    if (!box) { console.log(msg); return; }
+    const el = document.createElement('div');
+    el.className = 'toast' + (type ? ' ' + type : '');
+    el.textContent = String(msg == null ? '' : msg);
+    box.appendChild(el);
+    requestAnimationFrame(() => el.classList.add('show'));
+    setTimeout(() => {
+      el.classList.remove('show');
+      setTimeout(() => { try { box.removeChild(el); } catch (e) {} }, 220);
+    }, 2600);
+  } catch (e) { console.warn(msg); }
+}
+
+// 包一层：按钮进加载态，函数结束自动恢复
+async function withBusy(btn, fn) {
+  const el = typeof btn === 'string' ? $(btn) : btn;
+  if (el) { el.classList.add('is-busy'); el.disabled = true; }
+  try { return await fn(); }
+  finally {
+    if (el) { el.classList.remove('is-busy'); el.disabled = false; }
+  }
+}
+
 // ---------------- 导航 / 分页 ----------------
 const NAV_KEY = 'mp_nav_order';
 const PAGE_KEY = 'mp_page';
@@ -289,7 +316,7 @@ async function togglePlugin(id, enabled) {
     });
     await refresh();
     loadAudit();
-  } catch (e) { alert('操作失败：' + e.message); }
+  } catch (e) { toast('操作失败：' + e.message); }
 }
 
 async function openJson(id) {
@@ -300,7 +327,7 @@ async function openJson(id) {
     $('#jsonText').value = j.text;
     $('#jsonMsg').textContent = '';
     $('#jsonDlg').showModal();
-  } catch (e) { alert('读不到配置：' + e.message); }
+  } catch (e) { toast('读不到配置：' + e.message); }
 }
 
 async function saveJson() {
@@ -447,14 +474,14 @@ async function addRelay() {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }).then(r => r.json());
     if (!j.ok) throw new Error(j.error || '保存失败');
-    $('#relayMsg').textContent = '已保存：' + j.id + '（模型 ' + (j.models || []).join('、') + '）';
+    $('#relayMsg').textContent = '已保存：' + j.id + '（模型 ' + (j.models || []).join('、') + '）'; toast('中转站已保存：' + j.id, 'ok');
     $('#relayLabel').value = ''; $('#relayBase').value = ''; $('#relayKey').value = ''; $('#relayModels').value = '';
     loadRelays();
     setTimeout(loadApi, 600);
   } catch (e) { $('#relayMsg').textContent = '保存失败：' + e.message; }
 }
 
-if ($('#relayAdd')) $('#relayAdd').addEventListener('click', addRelay);
+if ($('#relayAdd')) $('#relayAdd').addEventListener('click', (e) => withBusy(e.currentTarget, addRelay));
 
 async function apiSwitch(id, model) {
   if (!model) { apiMsg('先选一个模型'); return; }
@@ -573,8 +600,8 @@ async function memSearchNow() {
 
 async function memAddNow() {
   const text = $('#memNew').value.trim();
-  if (!memId) { alert('先选一个人'); return; }
-  if (text.length < 3) { alert('内容太短'); return; }
+  if (!memId) { toast('先选一个人'); return; }
+  if (text.length < 3) { toast('内容太短'); return; }
   try {
     const j = await fetch('/api/memory/add', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: memId, text }),
@@ -711,11 +738,11 @@ async function addReminderNow() {
   const target = sel === '__manual' ? $('#rmTarget').value.trim() : sel;
   const at = $('#rmAt').value;
   const text = $('#rmText').value.trim();
-  if (!/^\d{5,12}$/.test(target)) { alert('目标 QQ / 群号不合法'); return; }
-  if (!at) { alert('选个时间'); return; }
-  if (!text) { alert('写点内容'); return; }
+  if (!/^\d{5,12}$/.test(target)) { toast('目标 QQ / 群号不合法'); return; }
+  if (!at) { toast('选个时间'); return; }
+  if (!text) { toast('写点内容'); return; }
   const ms = new Date(at).getTime();
-  if (!ms || ms < Date.now()) { alert('时间要选在将来'); return; }
+  if (!ms || ms < Date.now()) { toast('时间要选在将来'); return; }
   try {
     const j = await fetch('/api/reminders/add', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, target, at: ms, text }),
@@ -816,7 +843,7 @@ function buildDiagReport(doc, d) {
 
 async function ttsPlay() {
   const text = $('#ttsText').value.trim();
-  if (!text) { alert('先写一句要合成的话'); return; }
+  if (!text) { toast('先写一句要合成的话'); return; }
   $('#ttsMsg').textContent = '合成中（CPU 推理，可能要 10~30 秒）…';
   try {
     const j = await fetch('/api/tts', {
@@ -1082,8 +1109,8 @@ function opTarget() {
   const sel = $('#opTargetSel').value;
   const target = sel === '__manual' ? $('#opTargetManual').value.trim() : sel;
   const text = $('#opText').value;
-  if (!/^\d{4,12}$/.test(target)) { alert('先选一个好友/群，或者选「手动输入…」填 QQ 号'); return null; }
-  if (!text.trim()) { alert('内容不能为空'); return null; }
+  if (!/^\d{4,12}$/.test(target)) { toast('先选一个好友/群，或者选「手动输入…」填 QQ 号'); return null; }
+  if (!text.trim()) { toast('内容不能为空'); return null; }
   return { kind, target, text };
 }
 async function opSend() {
@@ -1098,7 +1125,7 @@ async function opSend() {
 }
 async function opRun() {
   const plugin = $('#opPlugin').value;
-  if (!plugin) { alert('先选一个插件'); return; }
+  if (!plugin) { toast('先选一个插件'); return; }
   const b = opTarget();
   if (!b) return;
   b.plugin = plugin;
@@ -1144,7 +1171,7 @@ async function glRefresh() {
 }
 async function glStart() {
   const url = $('#glUrl').value.trim();
-  if (!/^https?:\/\//i.test(url)) { alert('请填 http(s) 开头的网页链接'); return; }
+  if (!/^https?:\/\//i.test(url)) { toast('请填 http(s) 开头的网页链接'); return; }
   const b = {
     url,
     out: $('#glOut').value,
@@ -1169,8 +1196,8 @@ async function glStart() {
 // ---------------- 音乐入库 ----------------
 async function muUpload() {
   const f = $('#muFile').files[0];
-  if (!f) { alert('先选一个音频文件'); return; }
-  if (f.size > 80 * 1024 * 1024) { alert('文件超过 80 MB'); return; }
+  if (!f) { toast('先选一个音频文件'); return; }
+  if (f.size > 80 * 1024 * 1024) { toast('文件超过 80 MB'); return; }
   const title = $('#muTitle').value.trim();
   const band = $('#muBand').value.trim();
   if (!confirm('上传「' + f.name + '」并转成 mp3 + silk 存进曲库？')) return;
@@ -1285,7 +1312,7 @@ $('#autoStart').addEventListener('change', async (e) => {
     $('#autoStart').checked = !!j.enabled;
     $('#autoStartInfo').textContent = j.enabled ? '已开启' : '未开启';
     loadAudit();
-  } catch (err) { alert('设置失败：' + err.message); e.target.checked = !on; }
+  } catch (err) { toast('设置失败：' + err.message); e.target.checked = !on; }
 });
 
 $('#lanToggle').addEventListener('change', async (e) => {
@@ -1298,7 +1325,7 @@ $('#lanToggle').addEventListener('change', async (e) => {
     });
     $('#lanInfo').textContent = '当前：' + (on ? '局域网可见（' + j.bind + ':' + j.port + '）' : '仅本机 127.0.0.1:' + j.port);
     loadAudit();
-  } catch (err) { alert('切换失败：' + err.message); e.target.checked = !on; }
+  } catch (err) { toast('切换失败：' + err.message); e.target.checked = !on; }
 });
 $('#opSend').addEventListener('click', opSend);
 $('#opRun').addEventListener('click', opRun);
@@ -1456,7 +1483,7 @@ async function wxLoadSecond() {
 
 async function wxLoadThird() {
   const list = await wxList(wxState.country, 'third', wxState.top, wxState.second);
-  if (list.indexOf(wxState.third) < 0) wxState.third = '';
+  if (list.indexOf(wxState.third) < 0) wxState.third = list[0] || '';
   wxFill($('#wxThird'), list, '区 / 市区町村', wxState.third);
 }
 
@@ -1477,7 +1504,7 @@ function initWeather() {
     wxLoadThird();
   });
   $('#wxThird').addEventListener('change', () => { wxState.third = $('#wxThird').value; });
-  $('#wxSave').addEventListener('click', wxSave);
+  $('#wxSave').addEventListener('click', (e) => withBusy(e.currentTarget, wxSave));
   $('#wxPreview').addEventListener('click', wxPreview);
   $('#wxSearchGo').addEventListener('click', wxSearch);
   $('#wxSearch').addEventListener('keydown', e => { if (e.key === 'Enter') wxSearch(); });
@@ -1495,7 +1522,7 @@ async function wxSave() {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }).then(r => r.json());
     if (!j.ok) throw new Error(j.error || '保存失败');
-    $('#wxMsg').textContent = '已保存为默认：' + label;
+    $('#wxMsg').textContent = '已保存为默认：' + label; toast('默认地区：' + label, 'ok');
   } catch (e) { $('#wxMsg').textContent = '保存失败：' + e.message; }
 }
 
@@ -1555,7 +1582,7 @@ async function saveSearchProviders() {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }).then(r => r.json());
     if (!j.ok) throw new Error(j.error || '保存失败');
-    $('#spMsg').textContent = '已保存（下一条消息生效）';
+    $('#spMsg').textContent = '已保存（下一条消息生效）'; toast('搜索源已保存', 'ok');
     loadSearchProviders();
   } catch (e) { $('#spMsg').textContent = '保存失败：' + e.message; }
 }
@@ -1569,7 +1596,7 @@ async function testSearchProviders() {
   } catch (e) { $('#spMsg').textContent = '测试失败：' + e.message; }
 }
 
-if ($('#spSave')) $('#spSave').addEventListener('click', saveSearchProviders);
+if ($('#spSave')) $('#spSave').addEventListener('click', (e) => withBusy(e.currentTarget, saveSearchProviders));
 if ($('#spTest')) $('#spTest').addEventListener('click', testSearchProviders);
 
 // ---------------- 协作（多机仲裁） ----------------
@@ -1599,11 +1626,11 @@ async function saveCollab() {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }).then(r => r.json());
     if (!j.ok) throw new Error(j.error || '保存失败');
-    $('#clMsg').textContent = '已保存' + (j.collab.enabled ? '（仲裁已开启）' : '（未启用）');
+    $('#clMsg').textContent = '已保存' + (j.collab.enabled ? '（仲裁已开启）' : '（未启用）'); toast('协作设置已保存', 'ok');
   } catch (e) { $('#clMsg').textContent = '保存失败：' + e.message; }
 }
 
-if ($('#clSave')) $('#clSave').addEventListener('click', saveCollab);
+if ($('#clSave')) $('#clSave').addEventListener('click', (e) => withBusy(e.currentTarget, saveCollab));
 
 // ---------------- 戳一戳互动 ----------------
 async function loadInteraction() {
@@ -1637,13 +1664,13 @@ async function saveInteraction() {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     }).then(r => r.json());
     if (!j.ok) throw new Error(j.error || '保存失败');
-    $('#pkMsg').textContent = '已保存（下一条生效）';
+    $('#pkMsg').textContent = '已保存（下一条生效）'; toast('互动设置已保存', 'ok');
     const s = (j.cfg && j.cfg.stats) || {};
     $('#pkStats').textContent = '被戳次数：陌生人 ' + (s.stranger || 0) + '｜好友 ' + (s.friend || 0) + '｜主人 ' + (s.master || 0);
   } catch (e) { $('#pkMsg').textContent = '保存失败：' + e.message; }
 }
 
-if ($('#pkSave')) $('#pkSave').addEventListener('click', saveInteraction);
+if ($('#pkSave')) $('#pkSave').addEventListener('click', (e) => withBusy(e.currentTarget, saveInteraction));
 
 async function loadFaults() {
   try {
@@ -1663,11 +1690,11 @@ async function loadFaults() {
 
 if ($('#faultReload')) $('#faultReload').addEventListener('click', loadFaults);
 
-$('#diagReload').addEventListener('click', loadDiag);
+$('#diagReload').addEventListener('click', (e) => withBusy(e.currentTarget, loadDiag));
 $('#diagCopy') && $('#diagCopy').addEventListener('click', async () => {
   const text = window.__diagReport || '';
-  if (!text) { alert('先点『重新检查』'); return; }
-  try { await navigator.clipboard.writeText(text); alert('诊断报告已复制'); }
+  if (!text) { toast('先点『重新检查』'); return; }
+  try { await navigator.clipboard.writeText(text); toast('诊断报告已复制'); }
   catch (e) { window.prompt('复制下面这段：', text); }
 });
 $('#diagRestartNapcat').addEventListener('click', async () => {
@@ -1690,7 +1717,7 @@ $('#qqLogBtn').addEventListener('click', () => {
   if (qqLogOn) qqLogTick();
 });
 $('#qqAskScan').addEventListener('click', () => {
-  alert('扫码说明：\n\n1. 手机打开 QQ → 右上角「+」→ 扫一扫\n2. 对准上面的二维码\n3. 手机上点「确认登录」\n\n如果手机就是登录这台电脑 QQ 的那台，也可以在网页上点「下载二维码」保存到相册，再用另一台设备扫。\n二维码约 2 分钟失效，过期会自动换新码。');
+  toast('扫码说明：\n\n1. 手机打开 QQ → 右上角「+」→ 扫一扫\n2. 对准上面的二维码\n3. 手机上点「确认登录」\n\n如果手机就是登录这台电脑 QQ 的那台，也可以在网页上点「下载二维码」保存到相册，再用另一台设备扫。\n二维码约 2 分钟失效，过期会自动换新码。');
 });
 $('#opCacheTts').addEventListener('click', () => opCache('tts', 'TTS 缓存'));
 $('#opCacheImg').addEventListener('click', () => opCache('search-img', '搜索图缓存'));
