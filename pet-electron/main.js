@@ -10,6 +10,7 @@ const PET_URL = process.env.PET_URL || 'http://127.0.0.1:6702/pet/index.html?ove
 
 let win = null;
 let clickThrough = false;
+let snapTimer = null;
 const SNAP = 90;              // 距离边缘 24px 内自动吸附
 
 function log(s) {
@@ -31,16 +32,37 @@ function savePos() {
   } catch (e) {}
 }
 
-// 靠近屏幕边缘时吸附
+// 靠近边缘 / 角落时吸附；完全拖出屏幕后自动拉回屏幕内
 function snap() {
   if (!win) return;
   const b = win.getBounds();
-  const wa = screen.getDisplayMatching(b).workArea;
+  const wa = screen.getDisplayNearestPoint({ x: b.x + Math.round(b.width / 2), y: b.y + Math.round(b.height / 2) }).workArea;
+  const right = wa.x + wa.width;
+  const bottom = wa.y + wa.height;
+
+  const nearL = Math.abs(b.x - wa.x) <= SNAP;
+  const nearR = Math.abs((b.x + b.width) - right) <= SNAP;
+  const nearT = Math.abs(b.y - wa.y) <= SNAP;
+  const nearB = Math.abs((b.y + b.height) - bottom) <= SNAP;
+
   let x = b.x, y = b.y;
-  if (Math.abs(b.x - wa.x) <= SNAP) x = wa.x;
-  if (Math.abs((b.x + b.width) - (wa.x + wa.width)) <= SNAP) x = wa.x + wa.width - b.width;
-  if (Math.abs(b.y - wa.y) <= SNAP) y = wa.y;
-  if (Math.abs((b.y + b.height) - (wa.y + wa.height)) <= SNAP) y = wa.y + wa.height - b.height;
+
+  // 角优先：两个轴都靠近时直接贴角
+  if (nearL && nearT) { x = wa.x; y = wa.y; }
+  else if (nearR && nearT) { x = right - b.width; y = wa.y; }
+  else if (nearL && nearB) { x = wa.x; y = bottom - b.height; }
+  else if (nearR && nearB) { x = right - b.width; y = bottom - b.height; }
+  else {
+    if (nearL) x = wa.x;
+    if (nearR) x = right - b.width;
+    if (nearT) y = wa.y;
+    if (nearB) y = bottom - b.height;
+  }
+
+  // 兜底：不管拖到哪里，必须完整留在屏幕内
+  x = Math.max(wa.x, Math.min(x, right - b.width));
+  y = Math.max(wa.y, Math.min(y, bottom - b.height));
+
   if (x !== b.x || y !== b.y) win.setPosition(x, y);
 }
 
@@ -64,7 +86,7 @@ function createWindow() {
   });
   win.setAlwaysOnTop(true, 'screen-saver');
   win.loadURL(PET_URL);
-  win.on('moved', () => { setTimeout(snap, 80); });
+  win.on('move', () => { clearTimeout(snapTimer); snapTimer = setTimeout(snap, 140); });
   win.on('close', () => savePos());
   win.on('closed', () => { win = null; });
   win.webContents.on('render-process-gone', () => log('renderer gone'));
@@ -84,6 +106,7 @@ function createWindow() {
 
   setInterval(() => { if (win && win.isVisible()) win.setAlwaysOnTop(true, 'screen-saver'); }, 3000);
   setInterval(savePos, 5000);
+  setInterval(snap, 4000);   // 定时兜底：被外部拖出屏幕也能拉回
 }
 
 app.whenReady().then(() => {
