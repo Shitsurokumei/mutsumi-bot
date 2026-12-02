@@ -146,6 +146,22 @@ function start(opts = {}) {
       if (req.method === 'GET' && p === '/app.js') return serveFile(res, path.join(UI, 'app.js'), 'application/javascript; charset=utf-8');
       if (req.method === 'GET' && p === '/style.css') return serveFile(res, path.join(UI, 'style.css'), 'text/css; charset=utf-8');
       if (req.method === 'GET' && p === '/qrcode.js') return serveFile(res, path.join(UI, 'qrcode.js'), 'application/javascript; charset=utf-8');
+
+      // 桌宠页面与静态资源（/pet/*、/vendor/*）
+      if (req.method === 'GET' && (p.startsWith('/pet/') || p.startsWith('/vendor/'))) {
+        const isPet = p.startsWith('/pet/');
+        const rel = decodeURIComponent(p.slice(isPet ? 5 : 8)).replace(/\.\./g, '');
+        const file = path.join(UI, isPet ? 'pet' : 'vendor', rel || 'index.html');
+        if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) return sendJson(res, 404, { ok: false, error: 'not found' });
+        const ext = path.extname(file).toLowerCase();
+        const types = {
+          '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
+          '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
+          '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+          '.moc3': 'application/octet-stream', '.moc': 'application/octet-stream',
+        };
+        return serveFile(res, file, types[ext] || 'application/octet-stream');
+      }
       if (req.method === 'GET' && p.startsWith('/bg/')) {
         const name = p.slice(4);
         if (!/^[a-z0-9_.-]+\.(jpg|jpeg|png|webp)$/i.test(name)) return sendJson(res, 404, { ok: false });

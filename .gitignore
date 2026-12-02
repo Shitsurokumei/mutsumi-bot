@@ -59,3 +59,10 @@ app/_build/*.png
 PROGRESS-*.txt
 tools/check-package.ps1
 tools/_历史/
+# 桌宠模型（从本机桌宠解包，仅自用，不入库）
+panel/pet/model/
+# 桌宠：解包中间产物与第三方依赖（体积大/版权敏感）
+app/_build/pkg/
+tools/live2d/extract/
+tools/live2d/lpk/
+tools/live2d/pylib/
