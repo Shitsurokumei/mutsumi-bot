@@ -37,6 +37,11 @@
         QQ 连接
       </button>
 
+      <button class="nav-item" data-page="pet" data-title="桌宠">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 21c0-3.5 3-6 7-6s7 2.5 7 6"/></svg>
+        桌宠
+      </button>
+
       <div class="nav-group" data-group="session">会话</div>
       <button class="nav-item" data-group="session" data-page="console" data-title="操作台">
         <svg viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M7 9.5l3 2.5-3 2.5"/><path d="M12.5 15h4"/></svg>
@@ -383,6 +388,20 @@
       </section>
     </section>
 
+    <!-- 桌宠 -->
+    <section class="page" id="page-pet">
+      <section class="panel">
+        <h2>桌宠 <span class="muted small">透明窗口，常驻桌面，不占托盘</span></h2>
+        <div class="toolbar wrap">
+          <span id="petState" class="muted small">读取中…</span>
+          <button id="petStart" class="primary">启动桌宠</button>
+          <button id="petStop" class="ghost">停止桌宠</button>
+          <button id="petReload" class="ghost">刷新状态</button>
+        </div>
+        <p class="muted small">窗口 190×280，会自动吸附屏幕四边；拖到哪下次就在哪。关闭控制台不会关掉桌宠，用这里停止。</p>
+      </section>
+    </section>
+
     <!-- 协作 -->
     <section class="page" id="page-collab">
       <section class="panel">
@@ -553,6 +572,19 @@
           <span id="lanInfo" class="muted small"></span>
         </div>
         <p class="muted small">默认只绑 127.0.0.1。打开后本机这个端口对局域网内所有设备可见，请确保口令足够强，并且绝不要把端口映射到公网。</p>
+      </section>
+      <section class="panel">
+        <h2>登录口令 <span class="muted small">改完立即生效，旧口令作废</span></h2>
+        <div class="form-grid">
+          <label>原口令<input id="pwOld" type="password" autocomplete="current-password"></label>
+          <label>新口令<input id="pwNew" type="password" autocomplete="new-password" placeholder="至少 6 位"></label>
+          <label>再输一次<input id="pwNew2" type="password" autocomplete="new-password"></label>
+        </div>
+        <div class="toolbar">
+          <button id="pwSave" class="primary">修改口令</button>
+          <span id="pwMsg" class="muted small"></span>
+        </div>
+        <p class="muted small">口令只存在本机 panel-data\users.json（加盐哈希），明文提醒文件也会同步更新。</p>
       </section>
     </section>
 

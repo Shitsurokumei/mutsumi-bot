@@ -915,6 +915,26 @@ async function handlePoke(ws, ev) {
   } catch (e) { log('戳一戳处理失败: ' + e.message); }
 }
 
+// 把最新一条消息写到面板，供桌宠轮询显示气泡（限流 4 秒）
+let lastPetFeed = 0;
+function feedPet(ev, text) {
+  try {
+    const now = Date.now();
+    if (now - lastPetFeed < 4000) return;
+    const t = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!t) return;
+    lastPetFeed = now;
+    const rec = {
+      t: now,
+      from: ev.message_type === 'group' ? ('群 ' + (ev.group_id || '')) : '私聊',
+      text: t,
+      type: ev.message_type,
+    };
+    fs.mkdirSync(path.join(BASE, 'panel-data'), { recursive: true });
+    fs.writeFileSync(path.join(BASE, 'panel-data', 'pet-feed.json'), JSON.stringify(rec), 'utf8');
+  } catch (e) {}
+}
+
 async function reply(ws, ev, text) {
   const chunks = splitText(String(text || '').trim(), CFG.maxReplyChars);
   for (let i = 0; i < chunks.length; i++) {
@@ -1030,6 +1050,7 @@ wss.on('connection', (ws, req) => {
     if (ev.message_type === 'group' && ev.group_id) {
       try { collab.note(String(ev.group_id), ev.user_id, String(ev.user_id) === String(ev.self_id), msgAt); } catch (e) {}
     }
+    feedPet(ev, text);
     const media = mediaMod ? mediaMod.collectMedia(ev) : { images: [], records: [] };
     if (!text && !media.images.length && !media.records.length) return;
     METRICS.msgs++;

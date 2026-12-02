@@ -303,6 +303,39 @@ function start(opts = {}) {
         }
       }
 
+      // ---- 桌宠（启停 / 消息气泡）----
+      if (p === '/api/pet/status') {
+        try { return sendJson(res, 200, { ok: true, data: await actions.petStatus() }); }
+        catch (e) { return sendJson(res, 200, { ok: false, error: e.message }); }
+      }
+      if (p === '/api/pet/start' && req.method === 'POST') {
+        try { return sendJson(res, 200, { ok: true, data: await actions.petStart() }); }
+        catch (e) { return sendJson(res, 200, { ok: false, error: e.message }); }
+      }
+      if (p === '/api/pet/stop' && req.method === 'POST') {
+        try { return sendJson(res, 200, { ok: true, data: await actions.petStop() }); }
+        catch (e) { return sendJson(res, 200, { ok: false, error: e.message }); }
+      }
+      if (p === '/api/pet/feed') {
+        let f = null;
+        try { f = JSON.parse(fs.readFileSync(path.join(ROOT, 'panel-data', 'pet-feed.json'), 'utf8')); } catch (e) {}
+        return sendJson(res, 200, { ok: true, feed: f });
+      }
+
+      // ---- 修改登录口令 ----
+      if (p === '/api/password' && req.method === 'POST') {
+        const b = await readBody(req);
+        if (!store.verify('admin', String(b.old || ''))) return sendJson(res, 200, { ok: false, error: '原口令不对' });
+        const nw = String(b.new || '');
+        if (nw.length < 6) return sendJson(res, 200, { ok: false, error: '新口令至少 6 位' });
+        store.setPassword('admin', nw);
+        try {
+          fs.writeFileSync(path.join(ROOT, 'panel-data', 'panel-password.txt'), '面板账号：admin\n面板口令：' + nw + '\n\n首次登录后请在面板里改掉。\n', 'utf8');
+        } catch (e) {}
+        store.audit({ who: user, ip, action: 'password', target: 'admin', result: 'ok' });
+        return sendJson(res, 200, { ok: true });
+      }
+
       // ---- 戳一戳互动 ----
       if (p === '/api/interaction') {
         let poke = null;

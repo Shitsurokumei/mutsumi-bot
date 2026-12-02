@@ -57,6 +57,16 @@
     bubbleTimer = setTimeout(function () { bubble.classList.remove('show'); }, ms || 2600);
   }
   window.petSay = say;
+  // 轮询最新消息：收到 QQ 消息时用气泡提示
+  var lastFeedTs = Date.now();
+  setInterval(function () {
+    fetch('/api/pet/feed').then(function (r) { return r.json(); }).then(function (j) {
+      var f = j && j.feed;
+      if (!f || !f.t || f.t <= lastFeedTs) return;
+      lastFeedTs = f.t;
+      say((f.from ? f.from + '：' : '') + f.text, 3200);
+    }).catch(function () {});
+  }, 3000);
 
   var LINES = [
     '……怎么了。',

@@ -99,6 +99,7 @@ function showPage(id) {
     if (id === 'diag') { loadDiag(); loadFaults(); }
     if (id === 'weather') { initWeather(); loadWeatherPage(); }
     if (id === 'collab') loadCollab();
+    if (id === 'pet') loadPetStatus();
     if (id === 'interact') loadInteraction();
     if (id === 'stats') loadUsage();
   }
@@ -1633,6 +1634,56 @@ async function saveCollab() {
 }
 
 if ($('#clSave')) $('#clSave').addEventListener('click', (e) => withBusy(e.currentTarget, saveCollab));
+
+// ---------------- 桌宠 ----------------
+async function loadPetStatus() {
+  try {
+    const j = await fetch('/api/pet/status').then(r => r.json());
+    const d = (j && j.data) || {};
+    $('#petState').textContent = d.running ? ('运行中（PID ' + d.pid + '）') : '未启动';
+  } catch (e) { $('#petState').textContent = '读取失败：' + e.message; }
+}
+
+async function petStart() {
+  try {
+    const j = await fetch('/api/pet/start', { method: 'POST' }).then(r => r.json());
+    if (!j.ok) throw new Error(j.error || '启动失败');
+    toast(j.data && j.data.msg ? j.data.msg : '桌宠已启动', 'ok');
+    setTimeout(loadPetStatus, 1200);
+  } catch (e) { toast('启动失败：' + e.message, 'bad'); }
+}
+
+async function petStop() {
+  try {
+    const j = await fetch('/api/pet/stop', { method: 'POST' }).then(r => r.json());
+    if (!j.ok) throw new Error(j.error || '停止失败');
+    toast(j.data && j.data.msg ? j.data.msg : '桌宠已停止', 'ok');
+    setTimeout(loadPetStatus, 900);
+  } catch (e) { toast('停止失败：' + e.message, 'bad'); }
+}
+
+async function savePassword() {
+  const oldPw = $('#pwOld').value;
+  const a = $('#pwNew').value, b = $('#pwNew2').value;
+  if (!oldPw) { $('#pwMsg').textContent = '先填原口令'; return; }
+  if (a.length < 6) { $('#pwMsg').textContent = '新口令至少 6 位'; return; }
+  if (a !== b) { $('#pwMsg').textContent = '两次输入不一致'; return; }
+  $('#pwMsg').textContent = '提交中…';
+  try {
+    const j = await fetch('/api/password', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ old: oldPw, new: a }),
+    }).then(r => r.json());
+    if (!j.ok) throw new Error(j.error || '修改失败');
+    $('#pwOld').value = ''; $('#pwNew').value = ''; $('#pwNew2').value = '';
+    $('#pwMsg').textContent = '已修改，下次用新口令登录';
+    toast('口令已修改', 'ok');
+  } catch (e) { $('#pwMsg').textContent = '修改失败：' + e.message; }
+}
+
+if ($('#petStart')) $('#petStart').addEventListener('click', (e) => withBusy(e.currentTarget, petStart));
+if ($('#petStop')) $('#petStop').addEventListener('click', (e) => withBusy(e.currentTarget, petStop));
+if ($('#petReload')) $('#petReload').addEventListener('click', (e) => withBusy(e.currentTarget, loadPetStatus));
+if ($('#pwSave')) $('#pwSave').addEventListener('click', (e) => withBusy(e.currentTarget, savePassword));
 
 // ---------------- 戳一戳互动 ----------------
 async function loadInteraction() {

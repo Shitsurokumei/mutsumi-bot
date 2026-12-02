@@ -542,6 +542,35 @@ const actions = {
   async galleryLog(a) { return { lines: tailGalleryLog(Number((a && a.tail) || 200)) }; },
   async addMusic(a) { return addMusic(a || {}); },
 
+  // ---- 桌宠（Electron）----
+  async petStatus() {
+    let pid = 0;
+    try { pid = Number(fs.readFileSync(path.join(ROOT, 'panel-data', 'pet.pid'), 'utf8').trim()); } catch (e) {}
+    let alive = false;
+    if (pid) { try { process.kill(pid, 0); alive = true; } catch (e) { alive = false; } }
+    return { running: alive, pid };
+  },
+  async petStart() {
+    const st = await actions.petStatus();
+    if (st.running) return { started: false, msg: '已经在运行' };
+    const appDir = path.join(ROOT, 'pet-electron');
+    const exe = path.join(appDir, 'node_modules', 'electron', 'dist', 'electron.exe');
+    if (!fs.existsSync(exe)) throw new Error('没找到 electron（pet-electron 依赖未安装）');
+    const child = spawn(exe, [appDir], { cwd: appDir, detached: true, stdio: 'ignore', windowsHide: true });
+    child.unref();
+    log('已启动桌宠');
+    return { started: true };
+  },
+  async petStop() {
+    const st = await actions.petStatus();
+    if (!st.running) return { stopped: false, msg: '没在运行' };
+    try { process.kill(st.pid); } catch (e) {
+      try { execFileSync('taskkill', ['/PID', String(st.pid), '/T', '/F']); } catch (e2) {}
+    }
+    log('已停止桌宠');
+    return { stopped: true };
+  },
+
   async ingest() {
     spawnPs('ingest-memory.ps1');
     log('已请求整理记忆');
