@@ -24,6 +24,42 @@ static class PetApp
 
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
+    [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc cb, IntPtr l);
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    const uint LWA_COLORKEY = 0x1;
+
+    // 把 WebView2 的渲染窗口做成色键分层：品红像素透明，模型像素保留
+    static void MakeWebViewTransparent()
+    {
+        try
+        {
+            IntPtr target = IntPtr.Zero;
+            int n = 0;
+            EnumChildWindows(win.Handle, delegate (IntPtr h, IntPtr l)
+            {
+                var sb = new StringBuilder(256);
+                GetClassName(h, sb, 256);
+                string cls = sb.ToString();
+                if (cls.IndexOf("Chrome_WidgetWin", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    int ex = GetWindowLong(h, GWL_EXSTYLE);
+                    SetWindowLong(h, GWL_EXSTYLE, ex | WS_EX_LAYERED);
+                    bool ok = SetLayeredWindowAttributes(h, 0x00FF00FF, 0, LWA_COLORKEY);
+                    n++;
+                    if (target == IntPtr.Zero) target = h;
+                    Log("transparent: " + cls + " hwnd=" + h + " ok=" + ok);
+                }
+                return true;
+            }, IntPtr.Zero);
+
+            if (target == IntPtr.Zero) { Log("transparent: 没找到 WebView2 子窗口"); return; }
+            Log("transparent: 共处理 " + n + " 个窗口");
+        }
+        catch (Exception ex) { Log("transparent fail: " + ex.Message); }
+    }
+
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
     [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
@@ -162,6 +198,7 @@ static class PetApp
                 web.CoreWebView2.DOMContentLoaded += delegate { Log("dom loaded"); };
                 web.Source = new Uri(URL);
                 Log("source set: " + URL);
+                MakeWebViewTransparent();
             }
             catch (Exception ex)
             {

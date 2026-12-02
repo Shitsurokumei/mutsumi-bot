@@ -176,7 +176,14 @@
       // ---- 交互：点一下说话 / 按住拖动窗口 ----
       var dragging = false, moved = 0, sx = 0, sy = 0;
       function post(obj) {
-        try { if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(JSON.stringify(obj)); } catch (e) {}
+        try {
+          if (window.petAPI && window.petAPI.move) {
+            if (obj.type === 'drag') window.petAPI.move(obj.dx, obj.dy);
+            else if (obj.type === 'click') window.petAPI.click();
+            return;
+          }
+          if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(JSON.stringify(obj));
+        } catch (e) {}
       }
 
       app.view.addEventListener('mousedown', function (e) {
