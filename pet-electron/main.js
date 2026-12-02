@@ -10,7 +10,7 @@ const PET_URL = process.env.PET_URL || 'http://127.0.0.1:6702/pet/index.html?ove
 
 let win = null;
 let clickThrough = false;
-const SNAP = 24;              // 距离边缘 24px 内自动吸附
+const SNAP = 90;              // 距离边缘 24px 内自动吸附
 
 function log(s) {
   try {
@@ -47,7 +47,7 @@ function snap() {
 function createWindow() {
   const pos = loadPos();
   const wa = screen.getPrimaryDisplay().workArea;
-  const w = 190, h = 280;
+  const w = 150, h = 220;
   const x = Math.max(wa.x, Math.min(pos.x == null ? wa.x + wa.width - w - 30 : pos.x, wa.x + wa.width - w));
   const y = Math.max(wa.y, Math.min(pos.y == null ? wa.y + wa.height - h - 40 : pos.y, wa.y + wa.height - h));
 

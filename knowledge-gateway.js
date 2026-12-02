@@ -916,20 +916,45 @@ async function handlePoke(ws, ev) {
 }
 
 // 把最新一条消息写到面板，供桌宠轮询显示气泡（限流 4 秒）
+// 群名 / 昵称会通过 NapCat 接口查（缓存 10 分钟），查不到就退回号码
 let lastPetFeed = 0;
-function feedPet(ev, text) {
+const nameCache = new Map();
+
+async function whoName(ws, ev) {
+  const isGroup = ev.message_type === 'group';
+  const key = isGroup ? ('g:' + (ev.group_id || '')) : ('u:' + (ev.user_id || ''));
+  if (nameCache.has(key)) return nameCache.get(key);
+  let name = '';
+  try {
+    if (isGroup) {
+      const r = await callAction(ws, 'get_group_info', { group_id: Number(ev.group_id) }, 4000);
+      const d = (r && r.data) || {};
+      name = String(d.group_name || '').trim();
+    } else {
+      const r = await callAction(ws, 'get_stranger_info', { user_id: Number(ev.user_id) }, 4000);
+      const d = (r && r.data) || {};
+      name = String(d.nickname || d.card || '').trim();
+    }
+  } catch (e) {}
+  if (name) nameCache.set(key, name);
+  return name;
+}
+
+async function feedPet(ws, ev, text) {
   try {
     const now = Date.now();
     if (now - lastPetFeed < 4000) return;
     const t = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 40);
     if (!t) return;
     lastPetFeed = now;
-    const rec = {
-      t: now,
-      from: ev.message_type === 'group' ? ('群 ' + (ev.group_id || '')) : '私聊',
-      text: t,
-      type: ev.message_type,
-    };
+
+    const isGroup = ev.message_type === 'group';
+    const name = await whoName(ws, ev);
+    const from = isGroup
+      ? (name || ('群 ' + (ev.group_id || '')))
+      : (name || String(ev.user_id || '私聊'));
+
+    const rec = { t: now, from, text: t, type: ev.message_type };
     fs.mkdirSync(path.join(BASE, 'panel-data'), { recursive: true });
     fs.writeFileSync(path.join(BASE, 'panel-data', 'pet-feed.json'), JSON.stringify(rec), 'utf8');
   } catch (e) {}
@@ -1050,7 +1075,7 @@ wss.on('connection', (ws, req) => {
     if (ev.message_type === 'group' && ev.group_id) {
       try { collab.note(String(ev.group_id), ev.user_id, String(ev.user_id) === String(ev.self_id), msgAt); } catch (e) {}
     }
-    feedPet(ev, text);
+    feedPet(ws, ev, text);
     const media = mediaMod ? mediaMod.collectMedia(ev) : { images: [], records: [] };
     if (!text && !media.images.length && !media.records.length) return;
     METRICS.msgs++;
