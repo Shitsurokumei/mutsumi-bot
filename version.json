@@ -1,17 +1,17 @@
-{
-  "product": "睦子米",
-  "version": "2.0.3",
-  "build": "2026-12-01",
-  "components": {
-    "qq-multi-model": "v2.2.0",
-    "napcat": "v4.18.42",
-    "gateway": "v2.3.1",
-    "installer": "v2.0.3",
-    "plugins": [
-      "image-send",
-      "music-send",
-      "voice"
-    ]
-  },
-  "notes": "2.0.3：把 QQ/NapCat 连同协议端一起打进安装包，装完扫码即可用；修复 ws 依赖写死 NapCat 路径导致网关启动崩溃；首次安装自动生成 OneBot 配置"
+﻿{
+    "product":  "睦子米",
+    "version":  "2.1.0",
+    "build":  "2026-12-02",
+    "components":  {
+                       "qq-multi-model":  "v2.2.0",
+                       "napcat":  "v4.18.42",
+                       "gateway":  "v2.3.1",
+                       "installer":  "v2.1.0",
+                       "plugins":  [
+                                       "image-send",
+                                       "music-send",
+                                       "voice"
+                                   ]
+                   },
+    "notes":  "2.1.0：自检与诊断卡片、模型候选链（9B/纯 API 可跑）、搜索源可配、群内仲裁、戳一戳互动、天气地区联动、控制台美化；移除生图功能"
 }

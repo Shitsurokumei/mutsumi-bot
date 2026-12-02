@@ -168,10 +168,10 @@ static class Program
     {
         Win = new Form();
         Win.Text = "睦子米 · 控制台";
-        // 默认窗口：按可用桌面的 85% 取，上限 1800×1100（大屏下不至于只有半屏）
+        // 默认窗口：按可用桌面的 92% 取，上限 1920×1200（大屏下尽量给内容区留高度）
         Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-        int winW = Math.Min(1800, (int)(wa.Width * 0.85));
-        int winH = Math.Min(1100, (int)(wa.Height * 0.85));
+        int winW = Math.Min(1920, (int)(wa.Width * 0.92));
+        int winH = Math.Min(1200, (int)(wa.Height * 0.92));
         Win.Size = new Size(Math.Max(1200, winW), Math.Max(760, winH));
         Win.MinimumSize = new Size(1080, 680);
         Win.StartPosition = FormStartPosition.CenterScreen;

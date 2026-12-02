@@ -623,6 +623,7 @@ async function loadKnowFiles() {
     const j = await fetch('/api/knowledge/list').then(r => r.json());
     if (!j.ok) throw new Error(j.error || '读取失败');
     const files = j.data.files || [];
+    if ($('#knowCount')) $('#knowCount').textContent = '共 ' + files.length + ' 个文件';
     box.innerHTML = files.map(f => '<button class="know-file" data-name="' + f.name + '">' +
       '<span>' + f.name + '</span><span class="muted small">' + f.kb + ' KB</span></button>').join('') || '<p class="muted small">没有文件</p>';
     if (!knowFile && files[0]) loadKnowFile(files[0].name);
@@ -643,7 +644,8 @@ async function loadKnowFile(name) {
     const j = await fetch('/api/knowledge/file?name=' + encodeURIComponent(name)).then(r => r.json());
     if (!j.ok) throw new Error(j.error || '读取失败');
     $('#knowText').value = j.data.text || '';
-    $('#knowMsg').textContent = j.data.kb + ' KB';
+    const txt = j.data.text || '';
+    $('#knowMsg').textContent = j.data.kb + ' KB · ' + txt.length + ' 字 / ' + (txt.split('\n').length) + ' 行';
   } catch (e) { $('#knowMsg').textContent = '读取失败：' + e.message; }
 }
 
