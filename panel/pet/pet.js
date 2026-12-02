@@ -71,11 +71,11 @@
         var H = app.renderer.height / app.renderer.resolution;
         var mh = model.internalModel.height || model.height || 1000;
         var mw = model.internalModel.width || model.width || 1000;
-        var scale = UPPER ? (H * 2.05 / mh) : (H * 0.92 / mh);
+        var scale = UPPER ? (H * 1.72 / mh) : (H * 0.92 / mh);
         scale *= ZOOM;
         model.scale.set(scale);
-        model.anchor.set(0.5, UPPER ? 0.02 : 1);
-        model.position.set(W * 0.5, UPPER ? -H * 0.06 : H * 0.98);
+        model.anchor.set(0.5, UPPER ? 0 : 1);
+        model.position.set(W * 0.5, UPPER ? H * 0.03 : H * 0.98);
       }
       layout();
       window.addEventListener('resize', function () {
@@ -141,11 +141,32 @@
         }
       });
 
-      // ---- 交互：点一下说话 ----
-      model.on('pointerdown', function () {
-        say(LINES[Math.floor(Math.random() * LINES.length)]);
-        if (window.chrome && window.chrome.webview) {
-          window.chrome.webview.postMessage(JSON.stringify({ type: 'click' }));
+      // ---- 交互：点一下说话 / 按住拖动窗口 ----
+      var dragging = false, moved = 0, sx = 0, sy = 0;
+      function post(obj) {
+        try { if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(JSON.stringify(obj)); } catch (e) {}
+      }
+
+      app.view.addEventListener('mousedown', function (e) {
+        dragging = true; moved = 0; sx = e.screenX; sy = e.screenY;
+      });
+
+      window.addEventListener('mousemove', function (e) {
+        if (!dragging) return;
+        var dx = e.screenX - sx, dy = e.screenY - sy;
+        if (Math.abs(dx) + Math.abs(dy) > 3) {
+          moved += Math.abs(dx) + Math.abs(dy);
+          post({ type: 'drag', dx: dx, dy: dy });
+          sx = e.screenX; sy = e.screenY;
+        }
+      });
+
+      window.addEventListener('mouseup', function () {
+        if (!dragging) return;
+        dragging = false;
+        if (moved < 6) {
+          say(LINES[Math.floor(Math.random() * LINES.length)]);
+          post({ type: 'click' });
         }
       });
 
