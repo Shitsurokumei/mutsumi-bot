@@ -120,9 +120,17 @@
       layout();
       window.petRelayout = layout;
       showHud();
+      // 尺寸变化防抖：只在真正变了 >4px 时重排，避免抖动/放大
+      var lastW = stage.clientWidth, lastH = stage.clientHeight, rzTimer = 0;
       window.addEventListener('resize', function () {
-        app.renderer.resize(stage.clientWidth, stage.clientHeight);
-        layout();
+        clearTimeout(rzTimer);
+        rzTimer = setTimeout(function () {
+          var w2 = stage.clientWidth, h2 = stage.clientHeight;
+          if (Math.abs(w2 - lastW) < 4 && Math.abs(h2 - lastH) < 4) return;
+          lastW = w2; lastH = h2;
+          try { app.renderer.resize(w2, h2); } catch (e) {}
+          layout();
+        }, 150);
       });
 
       // 只保留常服：隐藏只使用第二张图集的部件（舞台服）

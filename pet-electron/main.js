@@ -7,6 +7,7 @@ const ROOT = path.resolve(__dirname, '..');
 const CFG = path.join(ROOT, 'panel-data', 'pet.json');
 const PID = path.join(ROOT, 'panel-data', 'pet.pid');
 const PET_URL = process.env.PET_URL || 'http://127.0.0.1:6702/pet/index.html?overlay=1';
+const WIN_W = 150, WIN_H = 220;
 
 let win = null;
 let clickThrough = false;
@@ -32,9 +33,22 @@ function savePos() {
   } catch (e) {}
 }
 
+// 尺寸锁：不管页面怎么闹，窗口必须是 WIN_W × WIN_H
+function enforceSize() {
+  if (!win) return;
+  const b = win.getBounds();
+  // 容差 2px：系统可能因 DPI/边框把 150x220 取整成 151x221，不能反复纠偏（会抖）
+  if (Math.abs(b.width - WIN_W) <= 2 && Math.abs(b.height - WIN_H) <= 2) return;
+  {
+    win.setBounds({ x: b.x, y: b.y, width: WIN_W, height: WIN_H });
+    log('size corrected ' + b.width + 'x' + b.height + ' -> ' + WIN_W + 'x' + WIN_H);
+  }
+}
+
 // 靠近边缘 / 角落时吸附；完全拖出屏幕后自动拉回屏幕内
 function snap() {
   if (!win) return;
+  enforceSize();
   const b = win.getBounds();
   const wa = screen.getDisplayNearestPoint({ x: b.x + Math.round(b.width / 2), y: b.y + Math.round(b.height / 2) }).workArea;
   const right = wa.x + wa.width;
@@ -86,6 +100,10 @@ function createWindow() {
   });
   win.setAlwaysOnTop(true, 'screen-saver');
   win.loadURL(PET_URL);
+  win.webContents.on('did-finish-load', () => {
+    try { win.webContents.setZoomFactor(1); win.webContents.setVisualZoomLevelLimits(1, 1); } catch (e) {}
+  });
+  win.on('resize', () => { enforceSize(); });
   win.on('move', () => { clearTimeout(snapTimer); snapTimer = setTimeout(snap, 140); });
   win.on('close', () => savePos());
   win.on('closed', () => { win = null; });
@@ -107,6 +125,7 @@ function createWindow() {
   setInterval(() => { if (win && win.isVisible()) win.setAlwaysOnTop(true, 'screen-saver'); }, 3000);
   setInterval(savePos, 5000);
   setInterval(snap, 4000);   // 定时兜底：被外部拖出屏幕也能拉回
+  setInterval(enforceSize, 1500);
 }
 
 app.whenReady().then(() => {
