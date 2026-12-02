@@ -62,6 +62,15 @@ function load() {
 
 function save(cfg) {
   fs.mkdirSync(path.dirname(FILE), { recursive: true });
+  // 每次保存前先备份一份，改错了还能找回来
+  try {
+    if (fs.existsSync(FILE)) {
+      const bakDir = path.join(path.dirname(FILE), 'backups');
+      fs.mkdirSync(bakDir, { recursive: true });
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+      fs.copyFileSync(FILE, path.join(bakDir, 'interaction-' + stamp + '.json'));
+    }
+  } catch (e) {}
   const out = {
     enable: cfg.enable !== false,
     pokeBack: cfg.pokeBack !== false,
@@ -88,10 +97,13 @@ function pick(cat) {
 /** 记一次被戳（面板能看到次数） */
 function bump(cat) {
   try {
-    const cfg = load();
-    cfg.stats = cfg.stats || { stranger: 0, friend: 0, master: 0 };
-    cfg.stats[cat] = (cfg.stats[cat] || 0) + 1;
-    save(cfg);
+    // 只加统计，绝不重写台词：文件读不出来就跳过，宁可不记次数
+    let raw;
+    try { raw = JSON.parse(fs.readFileSync(FILE, 'utf8')); }
+    catch (e) { return; }
+    raw.stats = Object.assign({ stranger: 0, friend: 0, master: 0 }, raw.stats || {});
+    raw.stats[cat] = (raw.stats[cat] || 0) + 1;
+    fs.writeFileSync(FILE, JSON.stringify(raw, null, 2), 'utf8');
   } catch (e) { /* 统计失败不影响互动 */ }
 }
 

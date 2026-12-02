@@ -57,15 +57,20 @@ const WS_PATH = loadWs();
 const PORT = 6701;
 
 // 主号 QQ：优先环境变量，其次 main-qq.txt；没配置就不记录任何私聊
-function resolveTargetUid() {
-  if (process.env.QQBOT_MAIN_QQ) return String(process.env.QQBOT_MAIN_QQ).trim();
+// 控制台「互动」页能改，10 秒缓存热读，改完不用重启记录器
+let _uidCache = { at: 0, v: '' };
+function targetUid() {
+  if (process.env.QQBOT_MAIN_QQ) return String(process.env.QQBOT_MAIN_QQ).replace(/\D/g, '');
+  if (Date.now() - _uidCache.at < 10000) return _uidCache.v;
+  let v = '';
   try {
     const f = path.join(BASE, 'main-qq.txt');
-    if (fs.existsSync(f)) return String(fs.readFileSync(f, 'utf8')).replace(/\D/g, '');
+    if (fs.existsSync(f)) v = String(fs.readFileSync(f, 'utf8')).replace(/\D/g, '');
   } catch (e) {}
-  return '';
+  _uidCache = { at: Date.now(), v };
+  return v;
 }
-const TARGET_UID = resolveTargetUid();
+const TARGET_UID = targetUid();
 
 // ---------------- 申请处理策略 ----------------
 // auto = 自动同意 / manual = 只记日志不处理 / deny = 自动拒绝
@@ -101,7 +106,7 @@ function savePending(list) {
 function sendOwnerDM(ws, text) {
   ws.send(JSON.stringify({
     action: 'send_private_msg',
-    params: { user_id: Number(TARGET_UID), message: text },
+    params: { user_id: Number(targetUid()), message: text },
     echo: 'dm-' + Date.now()
   }));
 }
@@ -134,7 +139,7 @@ function handleRequest(ws, ev) {
     const more = list.length > 1 ? `\n（当前共 ${list.length} 个待处理，回复「同意」处理最新的这一个）` : '';
     const text = `【好友申请 #${id}】\nQQ：${uid}\n昵称：${who || '未知'}\n备注：${ev.comment || '无'}\n\n回复「同意」或「拒绝」` + more;
     sendOwnerDM(ws, text);
-    log(`  已私发给 ${TARGET_UID}，等待指令（编号 #${id}）`);
+    log(`  已私发给 ${targetUid()}，等待指令（编号 #${id}）`);
     return;
   }
 
@@ -242,7 +247,7 @@ wss.on('connection', (ws, req) => {
 
     // 收到对方发来的私聊
     if (ev.post_type === 'message' && ev.message_type === 'private') {
-      if (String(ev.user_id) === TARGET_UID) {
+      if (String(ev.user_id) === targetUid()) {
         const raw = (ev.raw_message || extractText(ev.message) || '').trim();
         // 「同意」/「拒绝」（后面带编号也认，兼容旧习惯）
         const dec = raw.match(/^(同意|拒绝)\s*#?(\d*)$/);
@@ -258,7 +263,7 @@ wss.on('connection', (ws, req) => {
     // 机器人自己发出的消息（需 reportSelfMessage=true）
     if (ev.post_type === 'message_sent' && ev.message_type === 'private') {
       const tid = String(ev.target_id || ev.user_id || '');
-      if (tid === TARGET_UID) {
+      if (tid === targetUid()) {
         append('assistant', extractText(ev.message) || ev.raw_message || '');
       }
       return;

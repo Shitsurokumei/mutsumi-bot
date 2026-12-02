@@ -321,6 +321,24 @@ function start(opts = {}) {
         try { f = JSON.parse(fs.readFileSync(path.join(ROOT, 'panel-data', 'pet-feed.json'), 'utf8')); } catch (e) {}
         return sendJson(res, 200, { ok: true, feed: f });
       }
+      if (p === '/api/pet/autostart') {
+        if (req.method === 'GET') {
+          try { return sendJson(res, 200, { ok: true, data: await actions.petAutostart() }); }
+          catch (e) { return sendJson(res, 200, { ok: false, error: e.message }); }
+        }
+        const b = await readBody(req);
+        try { return sendJson(res, 200, { ok: true, data: await actions.petAutostart(!!b.on) }); }
+        catch (e) { return sendJson(res, 200, { ok: false, error: e.message }); }
+      }
+      if (p === '/api/pet/passthrough') {
+        if (req.method === 'GET') {
+          try { return sendJson(res, 200, { ok: true, data: await actions.petPassthrough() }); }
+          catch (e) { return sendJson(res, 200, { ok: false, error: e.message }); }
+        }
+        const b = await readBody(req);
+        try { return sendJson(res, 200, { ok: true, data: await actions.petPassthrough(!!b.on) }); }
+        catch (e) { return sendJson(res, 200, { ok: false, error: e.message }); }
+      }
 
       // ---- 修改登录口令 ----
       if (p === '/api/password' && req.method === 'POST') {
@@ -355,6 +373,88 @@ function start(opts = {}) {
         poke.save(cfg);
         store.audit({ who: user, ip, action: 'interaction', target: 'poke', detail: 'enable=' + cfg.enable });
         return sendJson(res, 200, { ok: true, cfg });
+      }
+
+      // ---- 主人 QQ（main-qq.txt）----
+      if (p === '/api/main-qq') {
+        const file = path.join(ROOT, 'main-qq.txt');
+        if (req.method === 'GET') {
+          let qq = '';
+          try { qq = String(fs.readFileSync(file, 'utf8')).replace(/\D/g, ''); } catch (e) {}
+          return sendJson(res, 200, { ok: true, qq });
+        }
+        if (req.method === 'POST') {
+          const b = await readBody(req);
+          const qq = String(b.qq || '').replace(/\D/g, '');
+          if (qq && !/^\d{5,12}$/.test(qq)) return sendJson(res, 200, { ok: false, error: 'QQ 号要 5~12 位数字' });
+          try {
+            fs.writeFileSync(file, qq ? qq + '\n' : '', 'utf8');
+          } catch (e) { return sendJson(res, 200, { ok: false, error: '写入失败：' + e.message }); }
+          store.audit({ who: user, ip, action: 'main-qq', target: 'main-qq.txt', detail: qq || '(清空)' });
+          return sendJson(res, 200, { ok: true, qq });
+        }
+      }
+
+      // ---- 主人称呼（main-name.txt + persona.json）----
+      if (p === '/api/master-name') {
+        const nameFile = path.join(ROOT, 'main-name.txt');
+        const pjFile = path.join(ROOT, 'panel-data', 'persona.json');
+        if (req.method === 'GET') {
+          let name = '';
+          try { const j = JSON.parse(fs.readFileSync(pjFile, 'utf8')); name = String(j.name || '').trim(); } catch (e) {}
+          if (!name) { try { name = String(fs.readFileSync(nameFile, 'utf8')).trim(); } catch (e) {} }
+          return sendJson(res, 200, { ok: true, name });
+        }
+        if (req.method === 'POST') {
+          const b = await readBody(req);
+          const name = String(b.name || '').trim().replace(/\s+/g, ' ');
+          if (!name) return sendJson(res, 200, { ok: false, error: '称呼不能为空' });
+          if (name.length > 8) return sendJson(res, 200, { ok: false, error: '称呼最多 8 个字' });
+          try { fs.writeFileSync(nameFile, name + '\n', 'utf8'); }
+          catch (e) { return sendJson(res, 200, { ok: false, error: '写入失败：' + e.message }); }
+          let pj = {};
+          try { pj = JSON.parse(fs.readFileSync(pjFile, 'utf8')) || {}; } catch (e) {}
+          pj.name = name;
+          try {
+            fs.mkdirSync(path.dirname(pjFile), { recursive: true });
+            fs.writeFileSync(pjFile, JSON.stringify(pj, null, 2), 'utf8');
+          } catch (e) {}
+          store.audit({ who: user, ip, action: 'master-name', target: 'main-name.txt', detail: name });
+          return sendJson(res, 200, { ok: true, name });
+        }
+      }
+
+      // ---- 常用城市（天气页快捷）----
+      if (p === '/api/weather/cities') {
+        const ov = store.overrides() || {};
+        const cur = Array.isArray(ov['weather.cities']) ? ov['weather.cities'] : [];
+        if (req.method === 'GET') return sendJson(res, 200, { ok: true, cities: cur });
+        if (req.method === 'POST') {
+          const b = await readBody(req);
+          const list = Array.isArray(b.cities) ? b.cities : [];
+          const clean = [];
+          for (const x of list) {
+            const v = String(x || '').trim();
+            if (!v || v.length > 20 || clean.indexOf(v) >= 0) continue;
+            clean.push(v);
+            if (clean.length >= 12) break;
+          }
+          ov['weather.cities'] = clean;
+          store.setOverrides(ov);
+          store.audit({ who: user, ip, action: 'weather.cities', target: 'cities', detail: clean.join('、') });
+          return sendJson(res, 200, { ok: true, cities: clean });
+        }
+      }
+
+      // ---- 天气图卡开关 ----
+      if (p === '/api/weather/card') {
+        const ov = store.overrides() || {};
+        if (req.method === 'GET') return sendJson(res, 200, { ok: true, on: ov['weather.card'] !== false });
+        const b = await readBody(req);
+        ov['weather.card'] = !!b.on;
+        store.setOverrides(ov);
+        store.audit({ who: user, ip, action: 'weather.card', target: 'card', detail: b.on ? '开' : '关' });
+        return sendJson(res, 200, { ok: true, on: !!b.on });
       }
 
       // ---- 失败归因（搜索 / 搜歌 / TTS / 模型）----
@@ -679,6 +779,10 @@ function start(opts = {}) {
       }
       if (p === '/api/diag') {
         try { return sendJson(res, 200, { ok: true, data: await actions.diag() }); }
+        catch (e) { return sendJson(res, 200, { ok: false, error: e.message }); }
+      }
+      if (p === '/api/latency') {
+        try { return sendJson(res, 200, { ok: true, data: await actions.latency() }); }
         catch (e) { return sendJson(res, 200, { ok: false, error: e.message }); }
       }
       if (p === '/api/diag/restart-napcat' && req.method === 'POST') {

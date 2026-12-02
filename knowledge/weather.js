@@ -5,6 +5,8 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const https = require('https');
+const { execFile } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
 const CONFIG = path.join(ROOT, 'config.yaml');
@@ -89,8 +91,8 @@ async function geocode(city) {
   let best = null;
   for (const q of tries) {
     try {
-      const g = await getJson('https://geocoding-api.open-meteo.com/v1/search?name=' +
-        encodeURIComponent(q) + '&count=8&language=zh&format=json');
+      const g = await getJsonFast('https://geocoding-api.open-meteo.com/v1/search?name=' +
+        encodeURIComponent(q) + '&count=8&language=zh&format=json', 7000, 2500);
       for (const r of ((g && g.results) || [])) {
         if (!best || (r.population || 0) > (best.population || 0)) best = r;
       }
@@ -100,10 +102,60 @@ async function geocode(city) {
   return best;
 }
 
-async function getJson(url) {
-  const r = await fetch(url, { signal: AbortSignal.timeout(12000) });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
-  return r.json();
+// 复用长连接：首次 DNS/TLS 后后续请求 0.3 秒级，也避开偶发的连接卡死
+const KEEP_AGENT = new https.Agent({ keepAlive: true, keepAliveMsecs: 30000, maxSockets: 8 });
+
+function getJsonOnce(url, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { agent: KEEP_AGENT, headers: { accept: 'application/json' } }, res => {
+      let d = '';
+      res.setEncoding('utf8');
+      res.on('data', c => { d += c; });
+      res.on('end', () => {
+        if (res.statusCode < 200 || res.statusCode >= 300) return reject(new Error('HTTP ' + res.statusCode));
+        try { resolve(JSON.parse(d)); } catch (e) { reject(new Error('返回不是 JSON')); }
+      });
+    });
+    req.on('error', reject);
+    req.setTimeout(timeoutMs, () => req.destroy(new Error('超时 ' + timeoutMs + 'ms')));
+  });
+}
+
+// 默认 6 秒、失败再试一次：偶发的 12 秒卡死多半是连接层面的，重试一次就过
+async function getJson(url, timeoutMs = 6000, retries = 1) {
+  let last = null;
+  for (let i = 0; i <= retries; i++) {
+    try { return await getJsonOnce(url, timeoutMs); }
+    catch (e) {
+      last = e;
+      if (i < retries) await new Promise(r => setTimeout(r, 300));
+    }
+  }
+  throw last || new Error('请求失败');
+}
+
+// 对冲请求：一条连接 2.5 秒还没动静，就并发开第二条，谁先回用谁
+// （国际线路偶尔会把单条连接卡到 10 秒，这个方法能把体感拉回 3~5 秒）
+function getJsonFast(url, timeoutMs = 8000, hedgeMs = 2500) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let launched = 0;
+    let lastErr = null;
+    const finish = (fn, v) => { if (settled) return; settled = true; fn(v); };
+    const launch = () => {
+      if (settled || launched >= 2) return;
+      launched++;
+      getJsonOnce(url, timeoutMs).then(v => finish(resolve, v)).catch(e => {
+        lastErr = e;
+        if (!settled) launch();
+      });
+    };
+    launch();
+    const h = setTimeout(() => launch(), hedgeMs);
+    if (h.unref) h.unref();
+    const guard = setTimeout(() => finish(reject, lastErr || new Error('超时')), timeoutMs * 2 + 500);
+    if (guard.unref) guard.unref();
+  });
 }
 
 // ---------------- 日本：JMA ----------------
@@ -152,7 +204,7 @@ async function fetchJma(prefName) {
     || list.find(x => x.n.startsWith(name.slice(0, 2)))
     || list.find(x => name.indexOf(x.n.slice(0, 2)) === 0);
   if (!p || !p.code) throw new Error('找不到日本都道府县：' + raw);
-  const j = await getJson('https://www.jma.go.jp/bosai/forecast/data/forecast/' + p.code + '.json');
+  const j = await getJsonFast('https://www.jma.go.jp/bosai/forecast/data/forecast/' + p.code + '.json', 7000, 2500);
   const r0 = (j && j[0]) || {};
   const ts = r0.timeSeries || [];
   const wArea = ((ts[0] || {}).areas || [])[0] || {};
@@ -174,28 +226,86 @@ async function fetchJma(prefName) {
   };
 }
 
+const GEO_TTL = 24 * 3600 * 1000;   // 城市坐标基本不变
+const WX_TTL = 10 * 60 * 1000;       // 天气 10 分钟内直接用缓存
+const geoCache = new Map();
+const wxCache = new Map();
+const CACHE_FILE = path.join(ROOT, 'panel-data', 'weather-cache.json');
+
+// 把缓存落到磁盘：重启后常用城市仍然瞬回
+try {
+  const j = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf8'));
+  for (const pair of (j.geo || [])) geoCache.set(pair[0], pair[1]);
+  for (const pair of (j.wx || [])) wxCache.set(pair[0], pair[1]);
+} catch (e) {}
+let cacheSaveTimer = null;
+function saveCacheSoon() {
+  if (cacheSaveTimer) return;
+  cacheSaveTimer = setTimeout(() => {
+    cacheSaveTimer = null;
+    try {
+      fs.mkdirSync(path.dirname(CACHE_FILE), { recursive: true });
+      const j = { geo: [...geoCache], wx: [...wxCache] };
+      fs.writeFileSync(CACHE_FILE, JSON.stringify(j), 'utf8');
+    } catch (e) {}
+  }, 1500);
+  if (cacheSaveTimer.unref) cacheSaveTimer.unref();
+}
+
+function cacheGet(map, key, ttl) {
+  const c = map.get(key);
+  if (c && Date.now() - c.at < ttl) return c.v;
+  if (c) map.delete(key);
+  return undefined;
+}
+function cacheSet(map, key, v) {
+  map.set(key, { at: Date.now(), v });
+  if (map.size > 200) map.delete(map.keys().next().value);
+  saveCacheSoon();
+}
+
 async function fetchWeather(query, opts = {}) {
   const city = opts.city || extractCity(query) || readConfigCity() || '东京';
+  const t0 = Date.now();
+  const timings = {};
 
   // 日本：优先用 JMA（气象厅）官方预报，粒度到都道府县
   const rg = readRegionOverride();
   if (rg && rg.country === '日本') {
+    const jk = 'jma:' + (rg.label || city);
+    const jc = cacheGet(wxCache, jk, WX_TTL);
+    if (jc) { jc.timings = { cache: Date.now() - t0 }; return jc; }
     try {
       const jm = await fetchJma(rg.label || city);
+      jm.timings = { jma: Date.now() - t0 };
+      cacheSet(wxCache, jk, jm);
       return jm;
-    } catch (e) { /* 退回 Open-Meteo */ }
+    } catch (e) { timings.jmaFail = Date.now() - t0; }
   }
 
-  const hit = await geocode(city);
+  const gk = 'geo:' + city;
+  let hit = cacheGet(geoCache, gk, GEO_TTL);
+  if (!hit) {
+    hit = await geocode(city);
+    if (hit) cacheSet(geoCache, gk, hit);
+  }
+  timings.geo = Date.now() - t0;
   if (!hit) {
     // Open-Meteo 不认日文地名时，用 JMA 再试一次（东京都新宿区 / 東京都新宿区 都行）
-    try { return await fetchJma(city); } catch (e2) { }
+    try {
+      const jm = await fetchJma(city);
+      jm.timings = { jma: Date.now() - t0 };
+      return jm;
+    } catch (e2) { }
     throw new Error('找不到这个城市：' + city);
   }
 
   const lat = hit.latitude;
   const lon = hit.longitude;
   const tz = hit.timezone || 'Asia/Shanghai';
+  const wk = 'wx:' + lat.toFixed(2) + ',' + lon.toFixed(2);
+  const wc = cacheGet(wxCache, wk, WX_TTL);
+  if (wc) { wc.timings = { cache: Date.now() - t0 }; return wc; }
 
   const fUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
     '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,' +
@@ -207,8 +317,8 @@ async function fetchWeather(query, opts = {}) {
     `&current=pm2_5,pm10,european_aqi&timezone=${encodeURIComponent(tz)}`;
 
   const [f, a] = await Promise.all([
-    getJson(fUrl).catch(() => null),
-    getJson(aUrl).catch(() => null),
+    getJsonFast(fUrl, 8000, 2500).catch(() => null),
+    getJson(aUrl, 4000, 0).catch(() => null),   // 空气是附加信息，不拖住预报
   ]);
   if (!f) throw new Error('天气接口没返回');
 
@@ -228,7 +338,7 @@ async function fetchWeather(query, opts = {}) {
   const air = (a && a.current) || {};
   const pm25 = air.pm2_5;
 
-  return {
+  const result = {
     city: hit.name + (hit.admin1 && hit.admin1 !== hit.name ? '（' + hit.admin1 + '）' : '') +
       (hit.country && hit.country !== '中国' ? '·' + hit.country : ''),
     now: {
@@ -253,6 +363,9 @@ async function fetchWeather(query, opts = {}) {
     },
     sources: ['Open-Meteo 天气预报', 'Open-Meteo 空气质量'],
   };
+  result.timings = Object.assign(timings, { total: Date.now() - t0 });
+  cacheSet(wxCache, wk, result);
+  return result;
 }
 
 // 拼成给模型看的事实块：数字都来自接口
@@ -292,6 +405,8 @@ function formatForModel(w) {
   if (w.air && w.air.pm25 !== undefined) {
     lines.push(`【空气质量】PM2.5 ${w.air.pm25} μg/m³，PM10 ${w.air.pm10} μg/m³，` +
       `AQI ${w.air.aqi}（按 PM2.5 判为「${w.air.level}」）`);
+  } else {
+    lines.push('【空气质量】本次没取到（数据暂缺，不要编数字）');
   }
   lines.push('数据来源：' + (w.sources || []).join('、'));
   return lines.join('\n');
@@ -304,6 +419,146 @@ function windDirText(deg) {
   return dirs[Math.round(((d % 360) + 360) % 360 / 45) % 8] + '风';
 }
 
+// 「建议」段：不交给模型写（模型时常整段漏掉，甚至只回一句），
+// 按接口数据在本地生成，口吻照着若叶睦来——短、平、带省略号。
+function adviceOf(w) {
+  if (!w) return '';
+  let max, min, pop, uv, pm, feels;
+  if (w.jma) {
+    const t = (w.temps || []).map(Number).filter(n => isFinite(n));
+    if (t.length) { min = Math.min.apply(null, t); max = Math.max.apply(null, t); }
+    const p = (w.pops || []).map(Number).filter(n => isFinite(n));
+    if (p.length) pop = Math.max.apply(null, p);
+  } else {
+    const td = w.today || {};
+    const nw = w.now || {};
+    max = Number(td.max); min = Number(td.min); pop = Number(td.pop);
+    uv = Number(td.uv); feels = Number(nw.feels);
+    pm = w.air ? Number(w.air.pm25) : NaN;
+  }
+
+  const r0 = n => Math.round(Number(n));
+  const bits = [];
+  const t = isFinite(feels) ? feels : max;   // 体感优先
+  const bigSwing = isFinite(max) && isFinite(min) && max - min >= 9 && min <= 18;   // 热天温差大也不用加衣服
+
+  if (isFinite(t)) {
+    let cloth;
+    if (t >= 32) cloth = '穿短袖就好，别在太阳底下待太久';
+    else if (t >= 27) cloth = '短袖就够，稍微有点热';
+    else if (t >= 22) cloth = '长袖刚好，不用加外套';
+    else if (t >= 16) cloth = '薄外套或者长袖，穿哪件都行';
+    else if (t >= 9) cloth = '外套要穿，里面再加一件薄的最稳';
+    else cloth = '厚外套一定要穿，围巾也带上';
+    const head = (isFinite(feels) && isFinite(max) && Math.abs(feels - max) >= 2)
+      ? `现在体感${r0(feels)}度，白天最高${r0(max)}度`
+      : (isFinite(max) && isFinite(min) ? `今天${r0(min)}到${r0(max)}度` : '');
+    bits.push((head ? head + '，' : '') + cloth);
+  }
+  if (bigSwing) bits.push(`早晚差了${r0(max - min)}度，包里多放一件衣服比较稳妥`);
+  if (isFinite(pop)) {
+    if (pop >= 60) bits.push(`今天降水概率${r0(pop)}%，伞一定要带，别赌`);
+    else if (pop >= 30) bits.push(`今天降水概率${r0(pop)}%，带把折叠伞不占地方`);
+    else bits.push(`今天降水概率${r0(pop)}%，可以不用带伞`);
+  }
+  if (isFinite(pm) && pm >= 115) bits.push(`空气不太好，PM2.5 到${r0(pm)}了，少在外面待`);
+  if (isFinite(uv) && uv >= 7) bits.push(`紫外线指数${r0(uv)}，晒得很，记得防晒`);
+
+  if (!bits.length) return '建议：……没什么特别的，正常出门就好。';
+
+  // 关心的话：按天气选一句，小睦式的不直说
+  let care;
+  if (isFinite(pop) && pop >= 60) care = '……淋湿了记得擦干，别感冒。';
+  else if (isFinite(t) && t <= 9) care = '……手别冻着，冷了就早点回来。';
+  else if (isFinite(t) && t >= 32) care = '……别在外面晒太久，会中暑的。';
+  else if (isFinite(pm) && pm >= 115) care = '……口罩别忘了。';
+  else care = '……路上小心。';
+
+  const tails = ['……嗯，我是不是说太多了。', '……别嫌我啰嗦。', '……大概就这样。'];
+  const tail = tails[Math.floor(Math.random() * tails.length)];
+  return '建议：' + bits.join('。') + '。' + care + tail;
+}
+
+// ---------------- 天气图卡（ffmpeg drawtext，无需额外依赖） ----------------
+const CARD_DIR = path.join(ROOT, 'tmp', 'weather-card');
+
+function wrapText(s, maxChars) {
+  const out = [];
+  for (const para of String(s || '').split('\n')) {
+    let cur = '';
+    for (const ch of para) {
+      cur += ch;
+      if (cur.length >= maxChars) { out.push(cur); cur = ''; }
+    }
+    if (cur) out.push(cur);
+  }
+  return out.join('\n');
+}
+
+async function renderCard(w, advice) {
+  if (!w) return null;
+  fs.mkdirSync(CARD_DIR, { recursive: true });
+  const fontDst = path.join(CARD_DIR, 'font.ttf');
+  if (!fs.existsSync(fontDst)) {
+    const cands = ['C:/Windows/Fonts/simhei.ttf', 'C:/Windows/Fonts/msyh.ttc'];
+    const src = cands.find(p => { try { return fs.existsSync(p); } catch (e) { return false; } });
+    if (!src) return null;
+    fs.copyFileSync(src, fontDst);
+  }
+
+  const lines = [];
+  if (w.jma) {
+    const t = (w.temps || []).map(Number).filter(n => isFinite(n));
+    lines.push({ t: w.city, size: 50, color: '0xF8FAFC', y: 90 });
+    lines.push({
+      t: '今日 ' + ((w.days && w.days[0] && w.days[0].sky) || '—') +
+        (t.length ? ' · 气温 ' + Math.min.apply(null, t) + '~' + Math.max.apply(null, t) + '℃' : ''),
+      size: 34, color: '0xCBD5E1', y: 190,
+    });
+  } else {
+    const n = w.now || {};
+    const tm = w.tomorrow || {};
+    lines.push({ t: w.city, size: 50, color: '0xF8FAFC', y: 90 });
+    lines.push({
+      t: (n.desc || '—') + ' · ' + (n.temp !== undefined ? n.temp + '℃' : '—') +
+        '（体感 ' + (n.feels !== undefined ? n.feels + '℃' : '—') + '）',
+      size: 34, color: '0xCBD5E1', y: 190,
+    });
+    lines.push({
+      t: '明天 ' + (tm.desc || '—') + ' · ' + (tm.min !== undefined ? tm.min : '—') + '到' +
+        (tm.max !== undefined ? tm.max : '—') + '℃ · 降水 ' + (tm.pop !== undefined ? tm.pop : '—') + '%',
+      size: 28, color: '0x94A3B8', y: 262,
+    });
+  }
+  lines.push({ t: wrapText(String(advice || '').replace(/^建议[:：]\s*/, ''), 19), size: 30, color: '0xE2E8F0', y: 372 });
+  lines.push({ t: w.jma ? '来源：日本气象厅 JMA' : '来源：Open-Meteo', size: 22, color: '0x64748B', y: 1000 });
+
+  const filters = [];
+  lines.forEach((ln, i) => {
+    const name = 'l' + i + '.txt';
+    fs.writeFileSync(path.join(CARD_DIR, name), ln.t, 'utf8');
+    filters.push('drawtext=fontfile=font.ttf:textfile=' + name +
+      ':fontcolor=' + ln.color + ':fontsize=' + ln.size + ':x=64:y=' + ln.y + ':expansion=none');
+  });
+
+  // 只留最近 20 张
+  try {
+    const olds = fs.readdirSync(CARD_DIR).filter(f => /^card-.*\.png$/.test(f)).sort();
+    for (const f of olds.slice(0, Math.max(0, olds.length - 20))) {
+      try { fs.unlinkSync(path.join(CARD_DIR, f)); } catch (e) {}
+    }
+  } catch (e) {}
+
+  const out = path.join(CARD_DIR, 'card-' + Date.now() + '.png');
+  const ff = path.join(ROOT, 'tools', 'ffmpeg', 'ffmpeg.exe');
+  await new Promise((resolve, reject) => {
+    execFile(ff, ['-y', '-f', 'lavfi', '-i', 'color=c=0x0F172A:s=720x1100',
+      '-vf', filters.join(','), '-frames:v', '1', '-update', '1', out],
+      { cwd: CARD_DIR, timeout: 15000 }, (err) => err ? reject(err) : resolve());
+  });
+  return out;
+}
+
 // 是否在问天气（用于把搜索切到天气接口）
 function isWeatherQuery(q) {
   const s = String(q || '');
@@ -311,4 +566,4 @@ function isWeatherQuery(q) {
   return s.length <= 40;
 }
 
-module.exports = { fetchWeather, formatForModel, isWeatherQuery, extractCity, pmLevel, desc, fetchJma };
+module.exports = { fetchWeather, formatForModel, isWeatherQuery, extractCity, pmLevel, desc, fetchJma, adviceOf, renderCard };

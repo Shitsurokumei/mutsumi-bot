@@ -234,6 +234,10 @@
         targetY = ((e.clientY / H) - 0.5) * -16;
       });
 
+      window.addEventListener('dblclick', function () {
+        if (window.petAPI && window.petAPI.openConsole) window.petAPI.openConsole();
+      });
+
       window.petModel = model;
       window.petApp = app;
       console.log('pet ready', model.internalModel.width, model.internalModel.height);

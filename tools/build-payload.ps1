@@ -1,4 +1,4 @@
-﻿# 生成安装包载荷 + 安装清单（组件化，2.1.0）
+﻿# 生成安装包载荷 + 安装清单（组件化，2.2.2）
 #  · 组件：core（代码+NapCat+ffmpeg+Ollama+素材库图片）/ music（音乐）/ voice（TTS+ASR）/ imagegen（ComfyUI）/ 各模型
 #  · 每样东西必须显式提到；想加东西就改下面的 $COMPONENTS，不要再靠"开发机碰巧有"
 #  · 用法：
@@ -6,7 +6,7 @@
 #      powershell -File tools\build-payload.ps1 -DryRun           # 只统计每组件多少文件多少 MB
 #      powershell -File tools\build-payload.ps1                   # 真打包（会写 payload.zip，很慢）
 param(
-  [string]$OutDir = 'M:\睦子米（2.0.2）',
+  [string]$OutDir = 'M:\睦子米（2.2.2）',
   [switch]$ManifestOnly,
   [switch]$DryRun,
   [switch]$AllModels
@@ -18,7 +18,7 @@ $src   = 'M:\睦子米'
 $base  = Join-Path $src 'models'
 $zipPath = Join-Path $OutDir 'payload.zip'
 $manPath = Join-Path $OutDir 'installer-manifest.json'
-$version = '2.1.0'
+$version = '2.2.2'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
@@ -29,6 +29,7 @@ $COMPONENTS = [ordered]@{
   photos  = @{ label = '素材图库';      desc = '素材库图片（个人 / 合影 / 表情包 / 若叶睦）'; defaultOn = $true }
   music   = @{ label = '音乐包';       desc = '素材库\音乐（MyGO!!!!! / Ave Mujica，49 首，仅熟人分发）'; defaultOn = $true }
   voice   = @{ label = '语音包';       desc = 'TTS(GPT-SoVITS) + ASR(faster-whisper) 运行时与权重'; defaultOn = $true }
+  pet     = @{ label = '桌宠（Electron + Live2D）'; desc = '桌面透明挂件：Electron 运行时 + 若叶睦 Live2D 模型（约 240MB）'; defaultOn = $true }
 }
 
 $MODEL_INFO = [ordered]@{
@@ -93,9 +94,14 @@ function AddDir($absDir, $entryPrefix, $component, $excludePattern = '') {
 }
 
 # ---------------- 1) core：代码 ----------------
+# 各目录排除项：版权素材（Live2D）与运行时缓存绝不进包
+$CORE_EXCLUDE = @{
+  tools = '\\tools\\(_历史|ffmpeg|live2d)\\'
+  panel = '\\panel\\pet\\model\\'
+  app   = '\\app\\(_build|pet-data|EBWebView|panel-data|logs)\\'
+}
 foreach ($dir in 'knowledge','plugins','tools','panel','app','node_modules','若叶睦头像') {
-  # tools/ffmpeg 与 tools/_历史 单独处理
-  $exclude = if ($dir -eq 'tools') { '\\tools\\(_历史|ffmpeg)\\' } else { '' }
+  $exclude = if ($CORE_EXCLUDE.ContainsKey($dir)) { $CORE_EXCLUDE[$dir] } else { '' }
   AddDir (Join-Path $src $dir) $dir 'core' $exclude
 }
 # ffmpeg（必需，九宫格/转码）
@@ -105,7 +111,7 @@ AddDir (Join-Path $src 'tools\ffmpeg') 'tools/ffmpeg' 'core'
 $ROOT_ALLOW = @('.js','.ps1','.bat','.json','.yaml','.ico','.jpg','.txt','.md')
 Get-ChildItem $src -File | Where-Object {
   $_.Extension -in $ROOT_ALLOW -and -not (SkipFile $_) -and
-  $_.Name -notmatch '^(PROGRESS-|backend\.txt$|package-lock\.json$)' -and
+  $_.Name -notmatch '^(PROGRESS-|backend\.txt$|package-lock\.json$|main-qq\.txt$|main-name\.txt$|memory-path\.txt$)' -and
   $_.Name -ne 'config.yaml'      # 绝对不能把带 API Key 的真配置打进包
 } | ForEach-Object { AddFile $_.FullName $_.Name 'core' }
 
@@ -114,12 +120,26 @@ $nc = Join-Path $src 'NapCat'
 if (-not (Test-Path $nc)) {
   Write-Warning '⚠ NapCat 目录不存在！装出来的机器人连不上 QQ。请先补装 NapCat 再打包。'
 } else {
-  AddDir $nc 'NapCat' 'core' '\\NapCat\\(logs|cache)\\'
-  # 登录态 / 会话数据库不带（换机器要重新扫码），但保留 config
-  Get-ChildItem $nc -Recurse -File -ErrorAction SilentlyContinue |
-    Where-Object { $_.Extension -in @('.db','.db-shm','.db-wal','.log') } |
-    ForEach-Object { [void]$script:seenEntry.Remove(('NapCat/' + ($_.FullName.Substring($nc.Length + 1) -replace '\\','/'))) }
+  # logs/cache 与登录数据库（.db/.db-shm/.db-wal）一律不进包，换机器重新扫码
+  AddDir $nc 'NapCat' 'core' "\\NapCat\\(logs|cache)\\|\.db(-shm|-wal)?$"
 }
+
+# ---------------- 2.5) pet：桌宠（Electron 运行时 + Live2D 模型） ----------------
+$petRoot = Join-Path $src 'pet-electron'
+if (Test-Path $petRoot) {
+  foreach ($f in @('main.js','preload.js','package.json')) {
+    $p = Join-Path $petRoot $f
+    if (Test-Path $p) { AddFile $p ('pet-electron/' + $f) 'pet' }
+  }
+  # 只带 electron 的 dist（约 215MB）；@electron/get 等安装期依赖不需要
+  $edist = Join-Path $petRoot 'node_modules\electron\dist'
+  if (Test-Path $edist) { AddDir $edist 'pet-electron/node_modules/electron/dist' 'pet' }
+  else { Write-Warning '⚠ 桌宠缺少 electron 运行时（pet-electron\node_modules\electron\dist），装上也起不来' }
+} else {
+  Write-Warning '⚠ 没有 pet-electron 目录，桌宠不会进包'
+}
+# Live2D 模型：版权素材，已确认随桌宠包分发
+AddDir (Join-Path $src 'panel\pet\model') 'panel/pet/model' 'pet'
 
 # ---------------- 3) core：Ollama 本体 ----------------
 foreach ($cand in @((Join-Path $src 'ollama'), "$env:LOCALAPPDATA\Programs\Ollama")) {
@@ -251,7 +271,7 @@ foreach ($k in @('models-base','models-14b')) {
   $compOut += [pscustomobject]@{
     id = $k; label = $label
     desc = if ($k -eq 'models-base') { '默认勾选；只装这一组也能跑（9B 回复 + 识图 + 记忆）' } else { '质量更好但占 9.8 GB 显存；与 9B 共用底模' }
-    defaultOn = $true   # 方案 C：全部进包，默认全勾
+    defaultOn = ($k -eq 'models-base')   # 9B 默认勾选；14B 进包但不默认勾（显存 9.8GB）
     fileCount = $a.files
     sizeMB = [math]::Round($a.bytes / 1MB, 1)
   }

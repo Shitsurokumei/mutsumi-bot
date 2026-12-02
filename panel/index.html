@@ -361,6 +361,21 @@
     <!-- 互动（戳一戳） -->
     <section class="page" id="page-interact">
       <section class="panel">
+        <h2>主人 QQ <span class="muted small">决定「戳一戳 · 主人」台词；记忆记录器也只记这个号的私聊</span></h2>
+        <div class="toolbar wrap">
+          <input id="mqQq" placeholder="例如：3335338661（留空＝没有主人）" style="flex:1 1 260px">
+          <button id="mqSave" class="primary">保存</button>
+          <span id="mqMsg" class="muted small"></span>
+        </div>
+        <p class="muted small">保存后网关 5 秒内生效，不用重启；记忆记录器 10 秒内生效。安装器不再附带开发者的 QQ。</p>
+        <div class="toolbar wrap" style="margin-top:8px">
+          <input id="mnName" placeholder="她该怎么称呼你（最多 8 字）" style="flex:1 1 260px">
+          <button id="mnSave" class="primary">保存称呼</button>
+          <span id="mnMsg" class="muted small"></span>
+        </div>
+        <p class="muted small">称呼保存后 5 秒内生效（人设里的「鸣子」会换成这里填的）；「他→她」纠正在下次启动时生效。</p>
+      </section>
+      <section class="panel">
         <h2>戳一戳互动 <span class="muted small">被戳就回一句，并且戳回去</span></h2>
         <div class="toolbar wrap">
           <label class="muted small"><input type="checkbox" id="pkEnable"> 启用</label>
@@ -398,7 +413,13 @@
           <button id="petStop" class="ghost">停止桌宠</button>
           <button id="petReload" class="ghost">刷新状态</button>
         </div>
-        <p class="muted small">窗口 150×220，靠近屏幕四边 90px 内自动吸附；拖到哪下次就在哪。关闭控制台不会关掉桌宠，用这里停止。</p>
+        <p class="muted small">窗口 150×220，靠近屏幕四边 90px 内自动吸附；拖到哪下次就在哪。关闭控制台不会关掉桌宠，用这里停止。安装时需勾选「桌宠」组件。</p>
+        <div class="toolbar wrap" style="margin-top:6px">
+          <label class="muted small"><input type="checkbox" id="petAuto"> 开机自启</label>
+          <label class="muted small"><input type="checkbox" id="petPass"> 点击穿透（忽略鼠标）</label>
+          <span id="petOptMsg" class="muted small"></span>
+        </div>
+        <p class="muted small">点击穿透开启后如果想取消，在控制台把这个勾去掉；双击桌宠可以打开控制台。</p>
       </section>
     </section>
 
@@ -441,9 +462,20 @@
         <div class="toolbar wrap">
           <button id="wxSave" class="primary">保存为默认</button>
           <button id="wxPreview" class="ghost">看看现在天气</button>
+          <label class="muted small"><input type="checkbox" id="wxCard" checked> 查询时发天气图卡</label>
           <span id="wxMsg" class="muted small"></span>
         </div>
         <pre id="wxResult" class="muted small" style="white-space:pre-wrap;line-height:1.6"></pre>
+      </section>
+
+      <section class="panel">
+        <h2>常用城市 <span class="muted small">点一下设为默认，× 删除；最多 12 个</span></h2>
+        <div class="toolbar wrap">
+          <input id="wxCity" placeholder="例如：北京 / 东京" style="flex:1 1 200px">
+          <button id="wxCityAdd" class="ghost">添加</button>
+          <span id="wxCityMsg" class="muted small"></span>
+        </div>
+        <div id="wxCities" class="toolbar wrap"></div>
       </section>
 
       <section class="panel">

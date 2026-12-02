@@ -194,6 +194,7 @@ let CFG = readCfg();
 // ---------------- 运行指标（供控制台展示）----------------
 const METRICS = {
   msgs: 0, errors: 0, modelCalls: 0, modelMs: 0,
+  lat: { model: [], weather: [], search: [] },
   msgTimes: [], pluginHits: {},
 };
 let panelStore = null;
@@ -857,9 +858,46 @@ function callAction(ws, action, params, timeoutMs = 8000) {
 
 // ---------------- 戳一戳 -------------
 let friendCache = null, friendAt = 0;
-let mainQQ = '';
-try { mainQQ = String(fs.readFileSync(path.join(BASE, 'main-qq.txt'), 'utf8')).trim(); } catch (e) {}
-if (process.env.QQBOT_MAIN_QQ) mainQQ = String(process.env.QQBOT_MAIN_QQ).trim();
+// 主人 QQ：控制台「互动」页可改，5 秒缓存热读，不用重启
+let mainQQCache = { at: 0, qq: '' };
+function getMainQQ() {
+  if (process.env.QQBOT_MAIN_QQ) return String(process.env.QQBOT_MAIN_QQ).replace(/\D/g, '');
+  if (Date.now() - mainQQCache.at < 5000) return mainQQCache.qq;
+  let qq = '';
+  try { qq = String(fs.readFileSync(path.join(BASE, 'main-qq.txt'), 'utf8')).replace(/\D/g, ''); } catch (e) {}
+  mainQQCache = { at: Date.now(), qq };
+  return qq;
+}
+
+// 主人称呼：控制台「互动」页可改（persona.json / main-name.txt），5 秒热读
+let masterNameCache = { at: 0, v: '' };
+function getMasterName() {
+  if (Date.now() - masterNameCache.at < 5000) return masterNameCache.v;
+  let v = '';
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(BASE, 'panel-data', 'persona.json'), 'utf8'));
+    v = String(j.name || '').trim();
+  } catch (e) {}
+  if (!v) {
+    try { v = String(fs.readFileSync(path.join(BASE, 'main-name.txt'), 'utf8')).trim(); } catch (e) {}
+  }
+  masterNameCache = { at: Date.now(), v };
+  return v;
+}
+
+// 天气图卡开关：控制台天气页可关，5 秒热读；overrides 里 weather.card === false 就关
+let wxCardCache = { at: 0, on: true };
+function weatherCardOn() {
+  if (process.env.MUTSUMI_WEATHER_CARD === 'off') return false;
+  if (Date.now() - wxCardCache.at < 5000) return wxCardCache.on;
+  let on = true;
+  try {
+    const ov = JSON.parse(fs.readFileSync(path.join(BASE, 'panel-data', 'overrides.json'), 'utf8'));
+    if (ov && ov['weather.card'] === false) on = false;
+  } catch (e) {}
+  wxCardCache = { at: Date.now(), on };
+  return on;
+}
 
 async function isFriendQQ(ws, uid) {
   if (!friendCache || Date.now() - friendAt > 10 * 60 * 1000) {
@@ -879,7 +917,19 @@ async function isFriendQQ(ws, uid) {
   return friendCache.has(String(uid));
 }
 
+function pushLat(kind, ms) {
+  const a = METRICS.lat[kind] || (METRICS.lat[kind] = []);
+  a.push(Math.round(ms));
+  if (a.length > 200) a.splice(0, a.length - 200);
+}
+function p95(arr) {
+  if (!arr || !arr.length) return 0;
+  const a = arr.slice().sort((x, y) => x - y);
+  return a[Math.min(a.length - 1, Math.max(0, Math.ceil(a.length * 0.95) - 1))];
+}
+
 const pokeCooldown = new Map();
+
 
 async function handlePoke(ws, ev) {
   try {
@@ -894,7 +944,8 @@ async function handlePoke(ws, ev) {
     pokeCooldown.set(uid, Date.now());
 
     const isGroup = Boolean(ev.group_id);
-    const cat = (mainQQ && uid === mainQQ) ? 'master' : ((await isFriendQQ(ws, uid)) ? 'friend' : 'stranger');
+    const ownerQ = getMainQQ();
+    const cat = (ownerQ && uid === ownerQ) ? 'master' : ((await isFriendQQ(ws, uid)) ? 'friend' : 'stranger');
 
     // 先戳回去
     if (cfg.pokeBack) {
@@ -960,8 +1011,8 @@ async function feedPet(ws, ev, text) {
   } catch (e) {}
 }
 
-async function reply(ws, ev, text) {
-  const chunks = splitText(String(text || '').trim(), CFG.maxReplyChars);
+async function reply(ws, ev, text, limit) {
+  const chunks = splitText(String(text || '').trim(), limit || CFG.maxReplyChars);
   for (let i = 0; i < chunks.length; i++) {
     const params = ev.message_type === 'group'
       ? { group_id: ev.group_id, message: [{ type: 'text', data: { text: chunks[i] } }] }
@@ -1040,6 +1091,12 @@ refreshLocalModels(true).then(() => {
   log('模型可用性：本地 ' + (LOCAL_MODELS.length ? LOCAL_MODELS.join(', ') : '无对话模型') +
       ' ｜候选链 ' + (chain.length ? chain.join(' → ') : '空（没有本地模型，也没配 API）'));
 }).catch(() => {});
+
+// 天气预热：启动后先悄悄查一次默认地区，把 DNS/TLS 和缓存热起来，
+// 第一条天气指令就不用等 8~12 秒
+if (weatherMod) {
+  setTimeout(() => { try { Promise.resolve(weatherMod.fetchWeather('')).catch(() => {}); } catch (e) {} }, 4000);
+}
 
 wss.on('error', e => {
   if (e && e.code === 'EADDRINUSE') {
@@ -1131,6 +1188,18 @@ wss.on('connection', (ws, req) => {
       return;
     }
 
+    // 群内多机器人仲裁：必须在任何取数/模型之前先分胜负
+    // （放到天气/搜索取数之后，两边取数期间都以为对方没回，会两台一起发）
+    const cmdText = text;
+    const senderIsOwner = ev.message_type !== 'group'
+      ? true
+      : (Boolean(getMainQQ()) && String(ev.user_id) === getMainQQ());
+    if (ev.message_type === 'group' && CFG.collab && CFG.collab.enabled && Collab.isCommand(cmdText)) {
+      collab.setCfg(CFG.collab);
+      const decision = await collab.gate(String(ev.group_id), msgAt);
+      if (decision === 'yield') { log('仲裁：指令让给对端（群 ' + ev.group_id + '）'); return; }
+    }
+
     // 语音消息 → 文字
     if (mediaMod && media.records.length) {
       const tm = Date.now();
@@ -1185,71 +1254,97 @@ wss.on('connection', (ws, req) => {
       }
     }
 
-    // 联网查资料（显式指令：搜索 xxx / 查一下 xxx / 帮我查 xxx）
+    // 天气（独立指令：#天气，地区 ／ 天气，地区；群里「#」是前缀，会在上面先被剥掉，所以两种写法都认）
     let searchBlock = '';
     let weatherVoice = false;
-    if (searchMod && (ev.message_type !== 'group' || addressed)) {
+    let isWeather = false;
+    let weatherAdvice = '';
+    let weatherSource = '';
+    let weatherData = null;
+    if (weatherMod && (ev.message_type !== 'group' || addressed)) {
+      const wm = text.match(/^[#＃]?\s*天气(?:\s*[，,、：:]\s*([\s\S]{1,30})|\s+([\s\S]{1,30}))?$/);
+      const wq = wm ? String(wm[1] || wm[2] || '').trim() : '';
+      // 「天气不错啊」这类是在聊天。只对空格写法判断；逗号写法一律当地名，
+      // 否则「太原」「那曲」这种以「太」「那」开头的城市会被误伤
+      const chatty = !!(wm && !wm[1] && /^(不错|真好|很好|挺好|好热|好冷|太热|太冷|有点热|有点冷|真热|真冷|还行|一般|舒服|热死|冷死)/.test(wq));
+      if (wm && !chatty) {
+        const q = wq;
+        const t0s = Date.now();
+        try {
+          const w = await weatherMod.fetchWeather(q);
+          weatherData = w;
+          searchBlock = weatherMod.formatForModel(w);
+          if (w.jma) {
+            // 日本气象厅：没有 PM2.5/日落，只让它写两段数据；建议和来源在本地补
+            searchBlock += '\n\n【回答要求】（总长 90 字以内，分两段，段间空一行）\n' +
+              '第 1 段·现在：今天的天气与气温（一句话说完，用数据块里的数）；\n' +
+              '第 2 段·明天：天气、气温、降水概率（照抄数据，不要自己编）。\n' +
+              '不要写穿衣/出行建议，不要在末尾写来源——这两部分会另外补上。';
+          } else {
+            const hasAir = !!(w.air && w.air.pm25 !== undefined);
+            if (hasAir) {
+              searchBlock += '\n\n【回答要求】（总长 110 字以内，分三段，段间空一行）\n' +
+                '第 1 段·现在：天气、气温、体感、湿度、风（一句话说完）；\n' +
+                '第 2 段·明天：最高/最低温、降水概率、日出日落；\n' +
+                '第 3 段·空气：照抄数据块里的 PM2.5 数值与等级，不要自己判断。\n' +
+                '不要写穿衣/出行建议，不要在末尾写来源——这两部分会另外补上。';
+            } else {
+              // 空气质量没取到：不能让它编，也不能让它提
+              searchBlock += '\n\n【回答要求】（总长 90 字以内，分两段，段间空一行）\n' +
+                '第 1 段·现在：天气、气温、体感、湿度、风（一句话说完）；\n' +
+                '第 2 段·明天：最高/最低温、降水概率、日出日落。\n' +
+                '本次没有空气质量数据：不要提空气质量，也不许编数字。不要写穿衣/出行建议和来源。';
+            }
+          }
+          isWeather = true;
+          weatherVoice = true;
+          weatherAdvice = weatherMod.adviceOf(w);
+          weatherSource = w.jma
+            ? '（来源：日本气象厅 JMA）'
+            : '（来源：Open-Meteo 天气预报、Open-Meteo 空气质量）';
+          text = (q || '当地') + '现在的天气';
+          log(`天气检索「${q || '默认地区'}」→ ${w.city} / ${Date.now() - t0s}ms${w.timings ? ' ' + JSON.stringify(w.timings) : ''}`);
+          appendSearchLog({ kind: 'weather', q: q || w.city, n: 1, ms: Date.now() - t0s, mode: ev.message_type, target: ev.message_type === 'group' ? ev.group_id : ev.user_id });
+          pushLat('weather', Date.now() - t0s);
+          if (w.jma) {
+            log('天气事实：' + w.city + ' 今日 ' + ((w.days && w.days[0] && w.days[0].sky) || '—') + '，来源 JMA');
+          } else {
+            log('天气事实：' + w.city + ' 现在 ' + w.now.temp + '°C，最高 ' + w.today.max + '，最低 ' + w.today.min + '，PM2.5 ' + w.air.pm25);
+          }
+        } catch (e) {
+          log('天气查询失败: ' + e.message);
+          // 区分「名字查不到」和「服务没响应」，别都回一句查不到
+          const failText = /没返回|超时|timeout|HTTP 5/i.test(String(e.message || ''))
+            ? '……天气服务刚才没响应，等会儿再问我一次？'
+            : (q ? `……查不到「${q}」的天气。` : '……这会儿查不到天气。');
+          await reply(ws, ev, failText);
+          return;
+        }
+      }
+    }
+
+    // 联网查资料（显式指令：搜索 xxx / 查一下 xxx / 帮我查 xxx）
+    if (!isWeather && searchMod && (ev.message_type !== 'group' || addressed)) {
       const sm = text.match(/^(?:搜索|搜一下|搜下|查一下|查查|网上搜|帮我查(?:一下)?|查个)\s*[:：]?\s*([\s\S]{1,60})$/);
       if (sm) {
         const q = sm[1].trim();
         const t0s = Date.now();
-        // 问天气 → 走 Open-Meteo，数字都来自接口；其余走网页搜索
-        if (weatherMod && weatherMod.isWeatherQuery(q)) {
-          try {
-            const w = await weatherMod.fetchWeather(q);
-            searchBlock = weatherMod.formatForModel(w);
-            if (w.jma) {
-              // 日本气象厅：没有 PM2.5/日落，改用三段要求，保留「建议」段
-              searchBlock += '\n\n【回答要求】（总长 150 字以内，分三段，段间空一行）\n' +
-                '第 1 段·现在：今天的天气与气温（一句话说完，用数据块里的数）；\n' +
-                '第 2 段·明天：天气、气温、降水概率（照抄数据，不要自己编）；\n' +
-                '第 3 段·建议：以「建议」开头，40~70 字，具体到穿什么、带不带伞、适不适合出门；\n' +
-                '最后单独一行写「（来源：日本气象厅 JMA）」，不要塞进任何一段里。';
-            } else {
-              searchBlock += '\n\n【回答要求】（总长 150 字以内，分四段，段间空一行）\n' +
-                '第 1 段·现在：天气、气温、体感、湿度、风（一句话说完）；\n' +
-                '第 2 段·明天：最高/最低温、降水概率、日出日落；\n' +
-                '第 3 段·空气：照抄数据块里的 PM2.5 数值与等级，不要自己判断；\n' +
-                '第 4 段·建议：以「建议」开头，40~70 字（不足 40 字就重写），具体到穿什么、带不带伞/防晒、适不适合出门；\n' +
-                '最后单独一行写「（来源：Open-Meteo 天气预报、Open-Meteo 空气质量）」，不要塞进任何一段里。';
-            }
-            text = q;
-            weatherVoice = true;
-            log(`天气检索「${q}」→ ${w.city} / ${Date.now() - t0s}ms`);
-            appendSearchLog({ kind: 'weather', q, n: 1, ms: Date.now() - t0s, mode: ev.message_type, target: ev.message_type === 'group' ? ev.group_id : ev.user_id });
-            if (w.jma) {
-              log('天气事实：' + w.city + ' 今日 ' + ((w.days && w.days[0] && w.days[0].sky) || '—') + '，来源 JMA');
-            } else {
-              log('天气事实：' + w.city + ' 现在 ' + w.now.temp + '°C，最高 ' + w.today.max + '，最低 ' + w.today.min + '，PM2.5 ' + w.air.pm25);
-            }
-          } catch (e) {
-            log('天气检索失败，退回网页搜索: ' + e.message);
-          }
+        let list = [];
+        try { list = await searchMod.search(q, { limit: 5 }); } catch (e) { log('联网搜索失败: ' + e.message); }
+        log(`联网搜索「${q}」→ ${list.length} 条 / ${Date.now() - t0s}ms`);
+        appendSearchLog({ kind: 'web', q, n: list.length, ms: Date.now() - t0s, mode: ev.message_type, target: ev.message_type === 'group' ? ev.group_id : ev.user_id });
+        pushLat('search', Date.now() - t0s);
+        if (!list.length) {
+          await reply(ws, ev, '……没搜到。');
+          return;
         }
-        if (!searchBlock) {
-          let list = [];
-          try { list = await searchMod.search(q, { limit: 5 }); } catch (e) { log('联网搜索失败: ' + e.message); }
-          log(`联网搜索「${q}」→ ${list.length} 条 / ${Date.now() - t0s}ms`);
-          appendSearchLog({ kind: 'web', q, n: list.length, ms: Date.now() - t0s, mode: ev.message_type, target: ev.message_type === 'group' ? ev.group_id : ev.user_id });
-          if (!list.length) {
-            await reply(ws, ev, '……没搜到。');
-            return;
-          }
-          searchBlock = searchMod.formatForModel(list, q);
-        }
+        searchBlock = searchMod.formatForModel(list, q);
         text = q;
       }
     }
 
     // 记下这个人说的原话（每人一份，供以后回忆）
     if (memMod) { try { memMod.addUserNote(ev.user_id, text); } catch (e) {} }
-
-    // 群内多机器人仲裁：只对「指令」生效，闲聊照旧两台各自说
-    if (ev.message_type === 'group' && CFG.collab && CFG.collab.enabled && Collab.isCommand(text)) {
-      collab.setCfg(CFG.collab);
-      const decision = await collab.gate(String(ev.group_id), msgAt);
-      if (decision === 'yield') { log('仲裁：指令让给对端（群 ' + ev.group_id + '）'); return; }
-    }
 
     // 命令优先
     try {
@@ -1335,6 +1430,11 @@ wss.on('connection', (ws, req) => {
 
     const mods = await resolveModules(text);
     let core = loadFile('core.md') || '你是一个通过 QQ 聊天的助手。';
+    // 称呼不再写死：把「柒鹿鸣/鸣子」换成控制台里的称呼（默认还是 鸣子）
+    try {
+      const mn = getMasterName();
+      if (mn && mn !== '鸣子') core = core.replace(/柒鹿鸣/g, mn).replace(/鸣子/g, mn);
+    } catch (e) {}
     // 长期记忆：优先用 config.yaml 里的最新块（ingest 写在这里）；
     // 有更新的就把 core.md 里那份旧的整段剔除，避免重复注入
     const mem = loadMemoryBlock();
@@ -1361,8 +1461,19 @@ wss.on('connection', (ws, req) => {
       if (notes) system += '\n\n【这个人以前跟你说过的事（只对他提，别对别人说）】\n' + notes;
     } catch (e) {}
     if (searchBlock) {
-      system += '\n\n' + searchBlock
-        + '\n\n【回答要求】只依据上面的搜索结果回答，不要编造细节；最后另起一行用「（来源：站点1、站点2）」写出来源，最多 3 个站点；结果里没有就说没查到。';
+      system += '\n\n' + searchBlock;
+      if (!isWeather) {
+        system += '\n\n【回答要求】只依据上面的搜索结果回答，不要编造细节；最后另起一行用「（来源：站点1、站点2）」写出来源，最多 3 个站点；结果里没有就说没查到。';
+      }
+    }
+
+    // 发送者身份：当作确定事实写进 system，避免模型在群里把陌生人猜成鸣子
+    if (ev.message_type === 'group') {
+      system += senderIsOwner
+        ? '\n\n【本条消息的发送者】是鸣子本人（主人）。可以放松一点，但外人在场时仍不要展开你们的私事。他若问「我是谁」这类问题，就正常回答；不要用「……不告诉你。」这类拒绝。'
+        : '\n\n【本条消息的发送者】不是鸣子，是群里的其他人。不要叫他鸣子，不要把他当成鸣子；如果他把话题引向鸣子，按「不否认也不承认」处理（例如：……不告诉你。），绝不透露你和鸣子的关系或任何私事。';
+    } else {
+      system += '\n\n【本条消息的发送者】是鸣子本人（私聊）。';
     }
 
     s.msgs.push({ role: 'user', content: text });
@@ -1388,6 +1499,7 @@ wss.on('connection', (ws, req) => {
           answer = await callModel(model, system, msgs, weatherVoice ? 900 : 0);
           METRICS.modelCalls++;
           METRICS.modelMs += Date.now() - tm;
+          pushLat('model', Date.now() - tm);
           bumpStat('model');
           if (answer) break;
         } catch (e) {
@@ -1426,7 +1538,8 @@ wss.on('connection', (ws, req) => {
     }
 
     // 小模型容易只回一句：太短就带着要求重试一次（9B 一次不到 1 秒，代价很小）
-    if (CFG.smallModelRules && Models.isSmallModel(model) && answer.replace(/\s/g, '').length < 45) {
+    if (CFG.smallModelRules && Models.isSmallModel(model) && answer.replace(/\s/g, '').length < 45
+        && (ev.message_type !== 'group' || senderIsOwner)) {
       try {
         const longer = finalizeReply(await callModel(model,
           system + '\n\n【这次太短了】重新回答：写满 80 字以上，2~4 段，动作夹在台词之间。', msgs), text);
@@ -1437,26 +1550,56 @@ wss.on('connection', (ws, req) => {
       } catch (e) { log('短回复重试失败: ' + e.message); }
     }
 
+    // 天气：建议与来源在本地补，模型只负责数据段（模型常整段漏掉建议，不能靠它）
+    if (isWeather) {
+      let body = String(answer || '')
+        .split(/\n{2,}/).map(x => x.trim())
+        .filter(x => x && !/^建议/.test(x) && !/^（?来源[:：]/.test(x))
+        .join('\n\n');
+      if (body === CFG.errorReply) body = '';
+      answer = [body, weatherAdvice, weatherSource].filter(Boolean).join('\n\n') || CFG.errorReply;
+    }
+
+    // 天气图卡（文字发出后再发一张图；失败不影响文字）
+    const sendWeatherCard = async () => {
+      if (!isWeather || !weatherData || !weatherMod || !weatherMod.renderCard) return;
+      if (!weatherCardOn()) return;
+      try {
+        const png = await weatherMod.renderCard(weatherData, weatherAdvice);
+        if (!png) return;
+        const b64 = fs.readFileSync(png).toString('base64');
+        const params = ev.message_type === 'group'
+          ? { group_id: ev.group_id, message: [{ type: 'image', data: { file: 'base64://' + b64 } }] }
+          : { user_id: ev.user_id, message: [{ type: 'image', data: { file: 'base64://' + b64 } }] };
+        await sendAction(ws, ev.message_type === 'group' ? 'send_group_msg' : 'send_private_msg', params);
+        log('天气图卡已发送');
+      } catch (e) { log('天气图卡失败: ' + e.message); }
+    };
+
     s.msgs.push({ role: 'assistant', content: answer });
     s.msgs = s.msgs.slice(-CFG.historyTurns * 4);
     s.lastReply = Date.now();
 
     log(`回复 ${answer.length} 字 / ${((Date.now() - t0) / 1000).toFixed(1)}s`);
     // 语音请求：先合成语音，再把文字和语音一起发（以前文字先发，语音要等半分钟，体验割裂）
-    if (!voiceAfter) await reply(ws, ev, answer);
+    if (!voiceAfter) await reply(ws, ev, answer, isWeather ? 600 : 0);
+    if (!voiceAfter) await sendWeatherCard();
 
     // 天气建议单独发语音：只念最后一段（建议），数据部分只发文字
     if (weatherVoice && !voiceAfter && voiceMod) {
       try {
-        const paras = String(answer).split(/\n{2,}/).map(x => x.trim()).filter(Boolean);
-        // 优先找以「建议」开头的那一段，找不到就取最后一段（并踢掉来源行）
-        let advice = paras.find(x => /^建议/.test(x))
-          || paras.filter(x => !/^（来源|来源：/.test(x)).slice(-1)[0]
-          || '';
-        advice = advice.replace(/（来源[^）]*）/g, '').replace(/来源[:：].*$/g, '').trim();
+        let advice = String(weatherAdvice || '')
+          .replace(/^建议[:：]\s*/, '')
+          .replace(/（来源[^）]*）/g, '').trim();
+        // 语音只念「穿衣 + 关心 + 收尾」，不把整段数据建议都念完（太长会很慢）
+        try {
+          const sents = advice.split(/(?<=[。！？])/).map(s => s.trim()).filter(Boolean);
+          if (sents.length > 3) advice = sents[0] + sents[sents.length - 2] + sents[sents.length - 1];
+        } catch (e) {}
+        if (advice.length > 90) advice = advice.slice(0, 90);
         if (log) log('天气建议：' + advice.slice(0, 40));
         if (!/来源/.test(advice) && advice.length >= 10) {
-          if (advice.length > 120) advice = advice.slice(0, 120);
+          if (advice.length > 170) advice = advice.slice(0, 170);
           const v = await voiceMod.buildVoice(advice, log);
           const list = Array.isArray(v.ja) ? v.ja : [v.ja];
           for (let i = 0; i < list.length; i++) {
@@ -1477,7 +1620,8 @@ wss.on('connection', (ws, req) => {
       const tv = Date.now();
       try {
         const v = await voiceMod.buildVoice(answer, log);
-        await reply(ws, ev, answer);          // 语音就绪后再发文字，紧接着发语音
+        await reply(ws, ev, answer, isWeather ? 600 : 0);          // 语音就绪后再发文字，紧接着发语音
+        await sendWeatherCard();
         const list = Array.isArray(v.ja) ? v.ja : [v.ja];
         for (let i = 0; i < list.length; i++) {
           const params = ev.message_type === 'group'
@@ -1489,7 +1633,7 @@ wss.on('connection', (ws, req) => {
         log(`语音发送完成：${list.length} 条 / ${((Date.now() - tv) / 1000).toFixed(1)}s`);
       } catch (e) {
         log('语音失败: ' + e.message);
-        await reply(ws, ev, answer);          // 语音没做出来，至少把文字发出去
+        await reply(ws, ev, answer, isWeather ? 600 : 0);          // 语音没做出来，至少把文字发出去
         await reply(ws, ev, '……嗓子不太好。');
       } finally {
         s.voiceBusy = false;
@@ -1841,6 +1985,13 @@ const PANEL_ACTIONS = {
   },
   async usage() {
     return { byModel: USAGE.byModel, total: USAGE.total };
+  },
+  async latency() {
+    const L = METRICS.lat || {};
+    return {
+      model: p95(L.model), weather: p95(L.weather), search: p95(L.search),
+      n: { model: (L.model || []).length, weather: (L.weather || []).length, search: (L.search || []).length },
+    };
   },
   async searchLog({ limit }) {
     const f = path.join(BASE, 'panel-data', 'search-log.jsonl');

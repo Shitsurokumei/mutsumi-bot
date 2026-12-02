@@ -7,6 +7,7 @@ const ROOT = path.resolve(__dirname, '..');
 const CFG = path.join(ROOT, 'panel-data', 'pet.json');
 const PID = path.join(ROOT, 'panel-data', 'pet.pid');
 const PET_URL = process.env.PET_URL || 'http://127.0.0.1:6702/pet/index.html?overlay=1';
+const CONSOLE_URL = process.env.PET_CONSOLE_URL || 'http://127.0.0.1:6702/';
 const WIN_W = 150, WIN_H = 220;
 
 let win = null;
@@ -100,6 +101,9 @@ function createWindow() {
   });
   win.setAlwaysOnTop(true, 'screen-saver');
   win.loadURL(PET_URL);
+  // 上次的点击穿透状态也恢复
+  clickThrough = !!pos.clickThrough;
+  if (clickThrough) { try { win.setIgnoreMouseEvents(true, { forward: true }); } catch (e) {} }
   win.webContents.on('did-finish-load', () => {
     try { win.webContents.setZoomFactor(1); win.webContents.setVisualZoomLevelLimits(1, 1); } catch (e) {}
   });
@@ -116,6 +120,7 @@ function createWindow() {
   });
   ipcMain.on('pet:click', () => {});
   ipcMain.on('pet:hide', () => { if (win) win.hide(); });
+  ipcMain.on('pet:open-console', () => { try { shell.openExternal(CONSOLE_URL); } catch (e) {} });
   ipcMain.on('pet:quit', () => { savePos(); app.quit(); });
   ipcMain.on('pet:passthrough', (e, on) => {
     clickThrough = !!on;

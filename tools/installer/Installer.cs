@@ -32,7 +32,7 @@ class Item
 
 static class Program
 {
-    const string Ver = "2.1.0";
+    const string Ver = "2.2.2";
 
     static string appDir;
     static string payload;
@@ -46,7 +46,7 @@ static class Program
     static Button btnBack, btnNext, btnCancel;
     static TextBox txtDir, txtData, txtLog;
     static TextBox txtDoctor;
-    static TextBox txtMaster, txtAlias, txtRegion;
+    static TextBox txtMaster, txtAlias, txtRegion, txtOwnerQQ;
     static ComboBox cmbCountry, cmbTop, cmbCity, cmbDist;
     static Dictionary<string, Dictionary<string, List<string>>> regCn = null;
     static Dictionary<string, List<string>> regJp = null;
@@ -54,6 +54,7 @@ static class Program
     static List<string> jpKeys = new List<string>();
     static string personaName = "";
     static string personaAlias = "";
+    static string personaQQ = "";
     static string regionCountry = "中国";
     static string regionCity = "";
     static CheckBox chkShortcut, chkAuto, chkReuse, chkLaunch;
@@ -462,7 +463,14 @@ static class Program
         p.Controls.Add(txtAlias);
         p.Controls.Add(Lbl("选填，多个用逗号分隔：别人用别的名字叫你时，她也能认出来。", 96, 166, 660, 8.5F, false, Sub));
 
-        Label preview = Lbl("预览：她叫你「（还没填）」", 0, 210, 720, 10.5F, true, Ink);
+        p.Controls.Add(Lbl("主人 QQ", 0, 196, 90, 9F, false, Sub));
+        txtOwnerQQ = new TextBox();
+        txtOwnerQQ.Location = new Point(96, 193);
+        txtOwnerQQ.Width = 260;
+        p.Controls.Add(txtOwnerQQ);
+        p.Controls.Add(Lbl("选填：填了之后戳一戳和群聊身份判断能认出你；不填也可以装完在控制台「互动」页设。", 96, 222, 660, 8.5F, false, Sub));
+
+        Label preview = Lbl("预览：她叫你「（还没填）」", 0, 262, 720, 10.5F, true, Ink);
         p.Controls.Add(preview);
         txtMaster.TextChanged += delegate
         {
@@ -1115,8 +1123,16 @@ static class Program
                 return;
             }
             if (nm.Length > 8) { MessageBox.Show("称呼最多 8 个字。"); return; }
+            string qq = txtOwnerQQ.Text.Trim();
+            if (qq.Length > 0 && !System.Text.RegularExpressions.Regex.IsMatch(qq, @"^\d{5,12}$"))
+            {
+                MessageBox.Show("主人 QQ 要 5~12 位数字（也可以留空）。");
+                try { txtOwnerQQ.Focus(); } catch (Exception) { }
+                return;
+            }
             personaName = nm;
             personaAlias = txtAlias.Text.Trim();
+            personaQQ = qq;
             Go(3);
             return;
         }
@@ -1247,6 +1263,7 @@ static class Program
                     if (path.StartsWith("素材库/音乐/")) { if (!CompOn("music")) { skipped++; continue; } }
                     else if (path.StartsWith("素材库/")) { if (!CompOn("photos")) { skipped++; continue; } }
                     else if (path.StartsWith("tts/") || path.StartsWith("asr/")) { if (!CompOn("voice")) { skipped++; continue; } }
+                    else if (path.StartsWith("pet-electron/") || path.StartsWith("panel/pet/model/")) { if (!CompOn("pet")) { skipped++; continue; } }
 
                     // 过滤：模型 blob / 知识文件按勾选解压
                     if (path.StartsWith("models/blobs/") && !wantBlobs.Contains(path)) { skipped++; continue; }
@@ -1417,6 +1434,12 @@ static class Program
                           "\"region\":{\"country\":\"" + regionCountry + "\",\"city\":\"" + regionCity + "\"}}";
             File.WriteAllText(pj, json, new UTF8Encoding(false));
             Log("panel-data\\persona.json 已写入");
+
+            if (personaQQ.Length > 0)
+            {
+                File.WriteAllText(Path.Combine(installDir, "main-qq.txt"), personaQQ + "\r\n", new UTF8Encoding(false));
+                Log("main-qq.txt 已写入：" + personaQQ);
+            }
         }
         catch (Exception ex) { Log("写称呼/地区失败：" + ex.Message); }
     }

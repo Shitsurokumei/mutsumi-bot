@@ -527,6 +527,10 @@ const actions = {
   async restartNapcat() { return restartNapcat(); },
   async tts(a) { return ttsPreview(a.text); },
   async usage() { return (await gw('POST', '/action', { op: 'usage', args: {} }, 8000)).result; },
+  async latency() {
+    try { return (await gw('POST', '/action', { op: 'latency', args: {} }, 5000)).result; }
+    catch (e) { return null; }
+  },
 
   async startBot() {
     spawnPs('tools/bot-service.ps1');
@@ -569,6 +573,43 @@ const actions = {
     }
     log('已停止桌宠');
     return { stopped: true };
+  },
+
+  // ---- 桌宠选项：开机自启 / 点击穿透 ----
+  async petAutostart(on) {
+    const startup = path.join(process.env.APPDATA || '', 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup');
+    const bat = path.join(startup, '睦子米桌宠.bat');
+    if (on === undefined) return { on: fs.existsSync(bat) };
+    if (on) {
+      const appDir = path.join(ROOT, 'pet-electron');
+      const exe = path.join(appDir, 'node_modules', 'electron', 'dist', 'electron.exe');
+      if (!fs.existsSync(exe)) throw new Error('桌宠没装（缺 electron）');
+      fs.mkdirSync(startup, { recursive: true });
+      fs.writeFileSync(bat, '@echo off\r\nstart "" "' + exe + '" "' + appDir + '"\r\nexit\r\n', 'utf8');
+      log('桌宠开机自启：开');
+      return { on: true };
+    }
+    try { if (fs.existsSync(bat)) fs.unlinkSync(bat); } catch (e) {}
+    log('桌宠开机自启：关');
+    return { on: false };
+  },
+  async petPassthrough(on) {
+    const cfgPath = path.join(ROOT, 'panel-data', 'pet.json');
+    let cfg = {};
+    try { cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) || {}; } catch (e) {}
+    if (on === undefined) return { clickThrough: !!cfg.clickThrough };
+    cfg.clickThrough = !!on;
+    fs.mkdirSync(path.dirname(cfgPath), { recursive: true });
+    fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), 'utf8');
+    // 运行中就重启一下，让 electron 读到新设置
+    const st = await actions.petStatus();
+    if (st.running) {
+      await actions.petStop();
+      await new Promise((r) => setTimeout(r, 600));
+      await actions.petStart();
+    }
+    log('桌宠点击穿透：' + (on ? '开' : '关'));
+    return { clickThrough: !!on };
   },
 
   async ingest() {

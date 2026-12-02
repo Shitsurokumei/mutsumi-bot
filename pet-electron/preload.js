@@ -5,5 +5,7 @@ contextBridge.exposeInMainWorld('petAPI', {
   move: (dx, dy) => ipcRenderer.send('pet:move', { dx, dy }),
   click: () => ipcRenderer.send('pet:click'),
   hide: () => ipcRenderer.send('pet:hide'),
+  openConsole: () => ipcRenderer.send('pet:open-console'),
+  passthrough: (on) => ipcRenderer.send('pet:passthrough', on),
   isElectron: true,
 });

@@ -826,6 +826,13 @@ async function loadDiag() {
     else bits.push('显存里没有模型（下一条消息会冷加载）');
     if (d.disk) bits.push('磁盘剩余 ' + d.disk.freeGB + ' / ' + d.disk.totalGB + ' GB');
     bits.push('面板进程 ' + d.panelMemMB + ' MB，Node ' + d.node);
+    try {
+      const la = await fetch('/api/latency').then(r => r.json());
+      if (la && la.ok && la.data) {
+        const L = la.data;
+        bits.push('P95 模型 ' + L.model + 'ms / 天气 ' + L.weather + 'ms / 搜索 ' + L.search + 'ms');
+      }
+    } catch (e) {}
     $('#diagInfo').textContent = bits.join('｜');
   } catch (e) { $('#diagMsg').textContent = '检查失败：' + e.message; }
 }
@@ -1511,6 +1518,32 @@ function initWeather() {
   $('#wxPreview').addEventListener('click', wxPreview);
   $('#wxSearchGo').addEventListener('click', wxSearch);
   $('#wxSearch').addEventListener('keydown', e => { if (e.key === 'Enter') wxSearch(); });
+  if ($('#wxCityAdd')) $('#wxCityAdd').addEventListener('click', addWxCity);
+  if ($('#wxCity')) $('#wxCity').addEventListener('keydown', e => { if (e.key === 'Enter') addWxCity(); });
+  if ($('#wxCard')) $('#wxCard').addEventListener('change', (e) => setWeatherCard(e.currentTarget.checked));
+  loadWxCities();
+  loadWeatherCard();
+}
+
+async function loadWeatherCard() {
+  try {
+    const j = await fetch('/api/weather/card').then(r => r.json());
+    if (j && j.ok && $('#wxCard')) $('#wxCard').checked = !!j.on;
+  } catch (e) {}
+}
+
+async function setWeatherCard(on) {
+  try {
+    const j = await fetch('/api/weather/card', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }),
+    }).then(r => r.json());
+    if (!j.ok) throw new Error(j.error || '保存失败');
+    $('#wxMsg').textContent = on ? '天气图卡：开' : '天气图卡：关';
+    toast('天气图卡：' + (on ? '开' : '关'), 'ok');
+  } catch (e) {
+    $('#wxMsg').textContent = '保存失败：' + e.message;
+    if ($('#wxCard')) $('#wxCard').checked = !on;
+  }
 }
 
 async function wxSave() {
@@ -1527,6 +1560,83 @@ async function wxSave() {
     if (!j.ok) throw new Error(j.error || '保存失败');
     $('#wxMsg').textContent = '已保存为默认：' + label; toast('默认地区：' + label, 'ok');
   } catch (e) { $('#wxMsg').textContent = '保存失败：' + e.message; }
+}
+
+// ---------------- 常用城市 ----------------
+let wxCities = [];
+
+async function loadWxCities() {
+  try {
+    const j = await fetch('/api/weather/cities').then(r => r.json());
+    if (j && j.ok) wxCities = j.cities || [];
+  } catch (e) { wxCities = []; }
+  renderWxCities();
+}
+
+function renderWxCities() {
+  const box = $('#wxCities');
+  if (!box) return;
+  box.innerHTML = '';
+  if (!wxCities.length) {
+    box.innerHTML = '<span class="muted small">还没有常用城市，上面输入后添加</span>';
+    return;
+  }
+  wxCities.forEach(function (city) {
+    const chip = document.createElement('span');
+    chip.style.cssText = 'display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border:1px solid #c9ced6;border-radius:16px;margin:2px;cursor:pointer';
+    chip.textContent = city;
+    chip.title = '点击设为默认城市';
+    chip.addEventListener('click', function () { setDefaultCity(city); });
+    const x = document.createElement('b');
+    x.textContent = '×';
+    x.style.cssText = 'cursor:pointer;font-weight:normal;opacity:.55';
+    x.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      wxCities = wxCities.filter(function (c) { return c !== city; });
+      saveWxCities();
+    });
+    chip.appendChild(x);
+    box.appendChild(chip);
+  });
+}
+
+async function saveWxCities() {
+  try {
+    const j = await fetch('/api/weather/cities', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cities: wxCities }),
+    }).then(r => r.json());
+    if (j.ok) { wxCities = j.cities || wxCities; renderWxCities(); }
+  } catch (e) {}
+}
+
+async function addWxCity() {
+  const v = ($('#wxCity').value || '').trim();
+  if (!v) return;
+  if (wxCities.indexOf(v) < 0) wxCities.push(v);
+  $('#wxCity').value = '';
+  await saveWxCities();
+  $('#wxCityMsg').textContent = '已添加：' + v;
+}
+
+async function setDefaultCity(city) {
+  try {
+    // 先在地区表里找一下，拿到正确国家/省市区（日本城市才能走 JMA）
+    let hit = null;
+    try {
+      const r = await fetch('/api/region/search?q=' + encodeURIComponent(city)).then(x => x.json());
+      const list = (r && r.result) || [];
+      hit = list[0] || null;
+    } catch (e) {}
+    const body = hit
+      ? { country: hit.country, top: hit.top, second: hit.second, third: hit.third, label: hit.label }
+      : { country: '中国', label: city };
+    const j = await fetch('/api/weather/default', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    }).then(r => r.json());
+    if (!j.ok) throw new Error(j.error || '设置失败');
+    $('#wxCityMsg').textContent = '默认城市已设为：' + body.label;
+    toast('默认城市：' + body.label, 'ok');
+  } catch (e) { $('#wxCityMsg').textContent = '设置失败：' + e.message; }
 }
 
 async function wxPreview() {
@@ -1642,6 +1752,14 @@ async function loadPetStatus() {
     const d = (j && j.data) || {};
     $('#petState').textContent = d.running ? ('运行中（PID ' + d.pid + '）') : '未启动';
   } catch (e) { $('#petState').textContent = '读取失败：' + e.message; }
+  try {
+    const a = await fetch('/api/pet/autostart').then(r => r.json());
+    if (a.ok && $('#petAuto')) $('#petAuto').checked = !!(a.data && a.data.on);
+  } catch (e) {}
+  try {
+    const b = await fetch('/api/pet/passthrough').then(r => r.json());
+    if (b.ok && $('#petPass')) $('#petPass').checked = !!(b.data && b.data.clickThrough);
+  } catch (e) {}
 }
 
 async function petStart() {
@@ -1660,6 +1778,36 @@ async function petStop() {
     toast(j.data && j.data.msg ? j.data.msg : '桌宠已停止', 'ok');
     setTimeout(loadPetStatus, 900);
   } catch (e) { toast('停止失败：' + e.message, 'bad'); }
+}
+
+async function setPetAuto(on) {
+  try {
+    const j = await fetch('/api/pet/autostart', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }),
+    }).then(r => r.json());
+    if (!j.ok) throw new Error(j.error || '设置失败');
+    $('#petOptMsg').textContent = on ? '已开启开机自启' : '已关闭开机自启';
+    toast('桌宠自启：' + (on ? '开' : '关'), 'ok');
+  } catch (e) {
+    $('#petOptMsg').textContent = '设置失败：' + e.message;
+    if ($('#petAuto')) $('#petAuto').checked = !on;
+  }
+}
+
+async function setPetPass(on) {
+  try {
+    $('#petOptMsg').textContent = '正在应用…';
+    const j = await fetch('/api/pet/passthrough', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }),
+    }).then(r => r.json());
+    if (!j.ok) throw new Error(j.error || '设置失败');
+    $('#petOptMsg').textContent = on ? '已开启点击穿透（运行中的桌宠会重启一次）' : '已关闭点击穿透';
+    toast('点击穿透：' + (on ? '开' : '关'), 'ok');
+    setTimeout(loadPetStatus, 1200);
+  } catch (e) {
+    $('#petOptMsg').textContent = '设置失败：' + e.message;
+    if ($('#petPass')) $('#petPass').checked = !on;
+  }
 }
 
 async function savePassword() {
@@ -1683,6 +1831,8 @@ async function savePassword() {
 if ($('#petStart')) $('#petStart').addEventListener('click', (e) => withBusy(e.currentTarget, petStart));
 if ($('#petStop')) $('#petStop').addEventListener('click', (e) => withBusy(e.currentTarget, petStop));
 if ($('#petReload')) $('#petReload').addEventListener('click', (e) => withBusy(e.currentTarget, loadPetStatus));
+if ($('#petAuto')) $('#petAuto').addEventListener('change', (e) => setPetAuto(e.currentTarget.checked));
+if ($('#petPass')) $('#petPass').addEventListener('change', (e) => setPetPass(e.currentTarget.checked));
 if ($('#pwSave')) $('#pwSave').addEventListener('click', (e) => withBusy(e.currentTarget, savePassword));
 
 // ---------------- 戳一戳互动 ----------------
@@ -1701,6 +1851,8 @@ async function loadInteraction() {
     const s = c.stats || {};
     $('#pkStats').textContent = '被戳次数：陌生人 ' + (s.stranger || 0) + '｜好友 ' + (s.friend || 0) + '｜主人 ' + (s.master || 0);
   } catch (e) { $('#pkMsg').textContent = '读取失败：' + e.message; }
+  loadMainQQ();
+  loadMainName();
 }
 
 async function saveInteraction() {
@@ -1724,6 +1876,54 @@ async function saveInteraction() {
 }
 
 if ($('#pkSave')) $('#pkSave').addEventListener('click', (e) => withBusy(e.currentTarget, saveInteraction));
+
+// 主人 QQ（互动页）
+async function loadMainQQ() {
+  try {
+    const j = await fetch('/api/main-qq').then(r => r.json());
+    if (j && j.ok && $('#mqQq')) $('#mqQq').value = j.qq || '';
+  } catch (e) {
+    if ($('#mqMsg')) $('#mqMsg').textContent = '读取失败：' + e.message;
+  }
+}
+
+async function saveMainQQ() {
+  const qq = ($('#mqQq').value || '').trim();
+  try {
+    const j = await fetch('/api/main-qq', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ qq }),
+    }).then(r => r.json());
+    if (!j.ok) throw new Error(j.error || '保存失败');
+    $('#mqQq').value = j.qq || '';
+    $('#mqMsg').textContent = j.qq ? '已保存：' + j.qq : '已清空（没有主人）';
+    toast('主人 QQ 已保存', 'ok');
+  } catch (e) { $('#mqMsg').textContent = '保存失败：' + e.message; }
+}
+
+if ($('#mqSave')) $('#mqSave').addEventListener('click', (e) => withBusy(e.currentTarget, saveMainQQ));
+
+// 主人称呼
+async function loadMainName() {
+  try {
+    const j = await fetch('/api/master-name').then(r => r.json());
+    if (j && j.ok && $('#mnName')) $('#mnName').value = j.name || '';
+  } catch (e) {}
+}
+
+async function saveMainName() {
+  const name = ($('#mnName').value || '').trim();
+  try {
+    const j = await fetch('/api/master-name', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
+    }).then(r => r.json());
+    if (!j.ok) throw new Error(j.error || '保存失败');
+    $('#mnName').value = j.name || '';
+    $('#mnMsg').textContent = '已保存：' + j.name;
+    toast('称呼已保存', 'ok');
+  } catch (e) { $('#mnMsg').textContent = '保存失败：' + e.message; }
+}
+
+if ($('#mnSave')) $('#mnSave').addEventListener('click', (e) => withBusy(e.currentTarget, saveMainName));
 
 async function loadFaults() {
   try {
