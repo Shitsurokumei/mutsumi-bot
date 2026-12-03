@@ -283,6 +283,25 @@ if (Test-Path $loggerJs) {
     Write-Warn '找不到 memory-logger.js，跳过'
 }
 
+# 控制台（6702）：独立进程；只运行「启动睦子米.bat」时也要能打开控制台
+$panelUp = $false
+try { $panelUp = [bool](Get-NetTCPConnection -LocalPort 6702 -State Listen -ErrorAction SilentlyContinue) } catch {}
+if (-not $panelUp) {
+    Write-Step '启动控制台（6702）...'
+    try {
+        Start-Process -FilePath $node -ArgumentList 'tools\panel-host.js' -WorkingDirectory $root -WindowStyle Hidden | Out-Null
+        $sw3 = [Diagnostics.Stopwatch]::StartNew()
+        while ($sw3.Elapsed.TotalSeconds -lt 15) {
+            Start-Sleep -Milliseconds 400
+            try { if (Get-NetTCPConnection -LocalPort 6702 -State Listen -ErrorAction SilentlyContinue) { $panelUp = $true; break } } catch {}
+        }
+        if ($panelUp) { Write-Ok '控制台已启动：http://127.0.0.1:6702' }
+        else { Write-Warn '控制台没起来，可手动运行 tools\panel-host.js 看报错' }
+    } catch { Write-Warn ('控制台启动失败：' + $_.Exception.Message) }
+} else {
+    Write-Ok '控制台已在运行（6702）'
+}
+
 Write-Step '[7/7] 启动 NapCat（新窗口，快速登录）...'
 Start-Process -FilePath 'cmd.exe' `
     -ArgumentList '/k', "chcp 65001>nul && title NapCat - $uin && echo   正在启动 NapCat... && node.exe index.js -q $uin" `

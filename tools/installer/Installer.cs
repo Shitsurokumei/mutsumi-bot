@@ -32,7 +32,7 @@ class Item
 
 static class Program
 {
-    const string Ver = "2.2.2";
+    const string Ver = "2.2.3";
 
     static string appDir;
     static string payload;

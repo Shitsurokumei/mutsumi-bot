@@ -1,44 +1,40 @@
-睦子米 2.2.1 → 2.2.2 更新包
+睦子米 2.2.2 → 2.2.3 更新包
 ================================
 
-适用：已经装过 2.2.1、想升级到 2.2.2 的机器。
+适用：已经装过 2.2.2、想升级到 2.2.3 的机器。
 不改变你的模型（models\）、语音包（tts\）、NapCat 登录态，也不动素材库 / 音乐库。
 
 【怎么更新】
 1. 先关掉正在运行的睦子米（或运行「停止睦子米.bat」）
 2. 把这个压缩包解压到安装目录（就是「启动睦子米.bat」所在目录），解压时选「全部覆盖」
-3. 双击解压出来的 update-to-2.2.2.bat
+3. 双击解压出来的 update-to-2.2.3.bat
    · 它会自动：停进程 → 备份 config.yaml / version.json / panel-data / knowledge / plugins
      → 覆盖程序 → 补配置项 → 删临时目录
 4. 完成后双击「启动睦子米.bat」
-   · 如果 QQ 掉线，去控制台「QQ 连接」页重新扫码
+   · 控制台会自动在 6702 起来，不用再手动开
 
-【2.2.2 主要变化】
-- 群内多机器人仲裁提前到取数之前：两台不会再同时回天气/搜索
-- 更新包会把你改过的 knowledge\ 和 plugins\ 备份到 _备份\更新-时间\，升级不覆盖你的自定义
-- 群里的非主人不再触发「短回复重试」，一句话回复不再翻倍延迟
-- 天气：缓存落盘（重启不丢）、控制台新增「常用城市」、空气质量缺失时明确写「数据暂缺」
-- 天气接口加了对冲请求与启动预热：冷启动从 8~11 秒降到 3 秒左右
-- 删除 config.yaml 里未使用的 system_prompt（真正人设仍是 knowledge/core.md）
-- 主人称呼可在控制台「互动」页改，5 秒生效（人设里的「鸣子」会替换）
-- 桌宠：新增「开机自启」「点击穿透」，双击桌宠可打开控制台
-- 诊断页显示 P95 延迟（模型 / 天气 / 搜索）
-- 新增天气图卡（城市/天气/建议一张图），控制台天气页可开关
+【2.2.3 修了什么】
+- 修复全新安装后浏览器打开 http://127.0.0.1:6702 提示「拒绝连接 / ERR_CONNECTION_REFUSED」
+  · 原因一：只运行「启动睦子米.bat」时，原来不会启动控制台进程
+  · 原因二：控制台 exe 用系统 node.exe 启动面板，机器上没装 Node 就起不来
+- 现在的行为：
+  · 「启动睦子米.bat」会顺手把控制台（6702）拉起来
+  · 控制台 exe 和控制台启动器优先使用安装包自带的 Node（NapCat\node.exe），
+    没装 Node 的机器也能打开控制台
+- 如果你之前打开的是 Edge 里那个错误页，更新后关掉它，重新双击「睦子米控制台.bat」
+  或直接运行「启动睦子米.bat」即可
 
 【这个包里有什么】
-- 程序：knowledge-gateway.js、memory-logger.js、knowledge\、plugins\、tools\、panel\、app\
+- 程序：knowledge-gateway.js、memory-logger.js、start-bot.ps1、knowledge\、plugins\、tools\、panel\、app\
 - 桌宠：pet-electron\、panel\pet\model\
 - 配置模板：config.example.yaml（不会覆盖你的 config.yaml）
 - 更新脚本与备份逻辑
 
 【这个包里没有什么】
-- 模型（models\）、语音包（tts\）、NapCat：2.2.1 已经装了，保持不变
+- 模型（models\）、语音包（tts\）、NapCat：2.2.2 已经装了，保持不变
 - 素材库 / 音乐库：本次未改
 - 你的数据：config.yaml、panel-data\、memory\ 一律不动
 
 【回退】
 更新脚本会在安装目录生成 _备份\更新-<时间>\，里面有更新前的 config.yaml、version.json、panel-data、knowledge、plugins。
 把它们拷回原位置即可回到更新前状态。
-
-【体积】
-约 150–300 MB（含 Electron 运行时与 Live2D 模型）

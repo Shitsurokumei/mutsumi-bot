@@ -1,5 +1,5 @@
 ﻿# Build the installer exe (WinForms, .NET Framework 4 / csc).
-#   powershell -File tools\installer\build.ps1            -> M:\睦子米（2.2.2）\_build\installer-test.exe
+#   powershell -File tools\installer\build.ps1            -> M:\睦子米（2.2.3）\_build\installer-test.exe
 #   powershell -File tools\installer\build.ps1 -Out xxx.exe
 param(
   [string]$Out = ''
@@ -12,7 +12,7 @@ $icon = Join-Path $root '睦.ico'
 $csc  = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 
 if (-not $Out) {
-  $dir = Join-Path 'M:\睦子米（2.2.2）' '_build'
+  $dir = Join-Path 'M:\睦子米（2.2.3）' '_build'
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
   $Out = Join-Path $dir 'installer-test.exe'
 }

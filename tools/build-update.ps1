@@ -1,13 +1,13 @@
-﻿# 生成 2.2.1 → 2.2.2 更新包（程序 + 桌宠；不含模型 / 语音 / NapCat / 素材库）
-# 用法：powershell -File tools\build-update.ps1 [-OutDir "M:\睦子米（2.2.2）"]
+﻿# 生成 2.2.2 → 2.2.3 更新包（程序 + 桌宠；不含模型 / 语音 / NapCat / 素材库）
+# 用法：powershell -File tools\build-update.ps1 [-OutDir "M:\睦子米（2.2.3）"]
 param(
-  [string]$OutDir = 'M:\睦子米（2.2.2）'
+  [string]$OutDir = 'M:\睦子米（2.2.3）'
 )
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 
 $src = 'M:\睦子米'
-$zipPath = Join-Path $OutDir '睦子米-2.2.1-to-2.2.2-更新包.zip'
+$zipPath = Join-Path $OutDir '睦子米-2.2.2-to-2.2.3-更新包.zip'
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
@@ -68,7 +68,7 @@ Get-ChildItem $src -File | Where-Object {
 
 # ---- 更新器与说明（放在压缩包根目录）----
 $upd = Join-Path $src 'tools\updater'
-foreach ($f in 'update-to-2.2.2.ps1', 'update-to-2.2.2.bat', '更新说明.txt') {
+foreach ($f in 'update-to-2.2.3.ps1', 'update-to-2.2.3.bat', '更新说明.txt') {
   $p = Join-Path $upd $f
   if (Test-Path $p) { AddFile $p $f } else { Write-Warning ('缺少更新器文件：' + $f) }
 }

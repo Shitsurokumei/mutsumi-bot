@@ -1,16 +1,16 @@
 {
     "product":  "睦子米",
-    "version":  "2.2.2",
-    "build":  "2026-12-02",
+    "version":  "2.2.3",
+    "build":  "2026-12-03",
     "components":  {
                        "qq-multi-model":  "v2.2.0",
                        "napcat":  "v4.18.42",
                        "gateway":  "v2.5.0",
-                       "installer":  "v2.2.2",
+                       "installer":  "v2.2.3",
                        "plugins":  [
                                        "image-send",
                                        "music-send"
                                    ]
                    },
-    "notes":  "2.2.2：群内仲裁时序修复；更新包备份 knowledge/plugins；群外人不再触发短回复重试；天气缓存落盘、常用城市、空气缺失说明、对冲请求与启动预热；删除死配置 system_prompt；称呼可在控制台修改；桌宠自启/点击穿透/双击开控制台；诊断 P95；天气图卡与开关"
+    "notes":  "2.2.3：修复全新安装后控制台 6702 打不开——启动脚本会自动拉起控制台；控制台/启动器改用安装包自带的 Node（NapCat\\node.exe），没装 Node 的机器也能启动"
 }

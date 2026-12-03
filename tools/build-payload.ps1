@@ -1,4 +1,4 @@
-﻿# 生成安装包载荷 + 安装清单（组件化，2.2.2）
+﻿# 生成安装包载荷 + 安装清单（组件化，2.2.3）
 #  · 组件：core（代码+NapCat+ffmpeg+Ollama+素材库图片）/ music（音乐）/ voice（TTS+ASR）/ imagegen（ComfyUI）/ 各模型
 #  · 每样东西必须显式提到；想加东西就改下面的 $COMPONENTS，不要再靠"开发机碰巧有"
 #  · 用法：
@@ -6,7 +6,7 @@
 #      powershell -File tools\build-payload.ps1 -DryRun           # 只统计每组件多少文件多少 MB
 #      powershell -File tools\build-payload.ps1                   # 真打包（会写 payload.zip，很慢）
 param(
-  [string]$OutDir = 'M:\睦子米（2.2.2）',
+  [string]$OutDir = 'M:\睦子米（2.2.3）',
   [switch]$ManifestOnly,
   [switch]$DryRun,
   [switch]$AllModels
@@ -18,7 +18,7 @@ $src   = 'M:\睦子米'
 $base  = Join-Path $src 'models'
 $zipPath = Join-Path $OutDir 'payload.zip'
 $manPath = Join-Path $OutDir 'installer-manifest.json'
-$version = '2.2.2'
+$version = '2.2.3'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 

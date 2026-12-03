@@ -147,12 +147,28 @@ static class Program
     static void EnsurePanel(int port)
     {
         if (PortUp(port)) return;
-        StartHidden("node.exe", "tools\\panel-host.js", Root);
+        StartHidden(ResolveNode(), "tools\\panel-host.js", Root);
         for (int i = 0; i < 50; i++)
         {
             Thread.Sleep(400);
             if (PortUp(port)) return;
         }
+    }
+
+    // 优先用安装包自带的 Node（NapCat\node.exe），没装 Node 的机器也能拉起控制台
+    static string ResolveNode()
+    {
+        string[] cands = new string[]
+        {
+            Path.Combine(Root, "node.exe"),
+            Path.Combine(Root, "NapCat", "node.exe"),
+            Path.Combine(Root, "tools", "node", "node.exe")
+        };
+        foreach (string c in cands)
+        {
+            try { if (File.Exists(c)) return c; } catch (Exception) { }
+        }
+        return "node.exe";
     }
 
     static void EnsureBot()

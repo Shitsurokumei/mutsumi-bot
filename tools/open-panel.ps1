@@ -13,6 +13,11 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $root = Split-Path -Parent $PSScriptRoot
 $profile = Join-Path $root 'panel-data\app-profile'
 
+# 优先用安装包自带的 Node（NapCat\node.exe），没装 Node 的机器也能拉起控制台
+$node = Join-Path $root 'node.exe'
+if (-not (Test-Path $node)) { $node = Join-Path $root 'NapCat\node.exe' }
+if (-not (Test-Path $node)) { $node = 'node.exe' }
+
 function Say($m) { Write-Output $m }
 function PortUp($p) {
   try { return [bool](Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue) } catch { return $false }
@@ -30,7 +35,7 @@ $panelProc = Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorActio
 if (-not $panelProc -and -not (PortUp 6702)) {
   Say '面板没在跑，先启动它…'
   if (-not $DryRun) {
-    Start-Process -FilePath 'node.exe' -ArgumentList 'tools\panel-host.js' -WorkingDirectory $root -WindowStyle Hidden | Out-Null
+    Start-Process -FilePath $node -ArgumentList 'tools\panel-host.js' -WorkingDirectory $root -WindowStyle Hidden | Out-Null
     $t = 0
     while ($t -lt 20 -and -not (PortUp 6702)) { Start-Sleep -Milliseconds 400; $t++ }
     if (-not (PortUp 6702)) { Msg '控制台（6702）没能启动。可以手动运行 tools\panel-host.js 看报错。'; exit 1 }
