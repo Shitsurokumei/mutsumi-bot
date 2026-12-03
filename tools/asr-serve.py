@@ -26,13 +26,23 @@ def log(msg):
     sys.stderr.flush()
 
 
+def local_model_dir():
+    """优先用安装目录里自带的权重（tts/models/faster-whisper-small），
+    没有才回退到 HF 缓存 / 在线下载。分发版不能依赖用户目录的缓存。"""
+    here = os.path.dirname(os.path.abspath(__file__))
+    cand = os.path.join(os.path.dirname(here), 'tts', 'models', 'faster-whisper-small')
+    return cand if os.path.isdir(cand) else ''
+
+
 def load_model():
     global MODEL
     if MODEL is not None:
         return MODEL
     from faster_whisper import WhisperModel
     t = time.time()
-    MODEL = WhisperModel('small', device='cpu', compute_type='int8')
+    src = local_model_dir() or 'small'
+    log('模型来源：%s' % src)
+    MODEL = WhisperModel(src, device='cpu', compute_type='int8')
     log('模型加载完成 %.1fs' % (time.time() - t))
     return MODEL
 

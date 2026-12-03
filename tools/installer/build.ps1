@@ -12,9 +12,9 @@ $icon = Join-Path $root '睦.ico'
 $csc  = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 
 if (-not $Out) {
-  $dir = Join-Path 'M:\睦子米（2.2.3）' '_build'
+  $dir = Join-Path 'M:\睦子米（2.2.4）' '安装程序'
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
-  $Out = Join-Path $dir 'installer-test.exe'
+  $Out = Join-Path $dir '睦子米安装程序.exe'
 }
 if (-not (Test-Path $csc)) { throw "csc.exe not found: $csc" }
 if (-not (Test-Path $src)) { throw "Installer.cs not found: $src" }

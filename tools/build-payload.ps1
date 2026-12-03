@@ -6,10 +6,11 @@
 #      powershell -File tools\build-payload.ps1 -DryRun           # 只统计每组件多少文件多少 MB
 #      powershell -File tools\build-payload.ps1                   # 真打包（会写 payload.zip，很慢）
 param(
-  [string]$OutDir = 'M:\睦子米（2.2.3）',
+  [string]$OutDir = 'M:\睦子米（2.2.4）\安装程序',
   [switch]$ManifestOnly,
   [switch]$DryRun,
-  [switch]$AllModels
+  [switch]$AllModels,
+  [switch]$IncludeModels      # 默认不把模型打进 payload；模型由 build-models.ps1 单独出 models.zip
 )
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
@@ -18,7 +19,7 @@ $src   = 'M:\睦子米'
 $base  = Join-Path $src 'models'
 $zipPath = Join-Path $OutDir 'payload.zip'
 $manPath = Join-Path $OutDir 'installer-manifest.json'
-$version = '2.2.3'
+$version = '2.2.4'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
@@ -63,6 +64,7 @@ function SkipFile($f) {
   $n = $f.Name
   if ($n -like '*.bak*') { return $true }
   if ($f.Extension -eq '.log') { return $true }
+  if ($f.Extension -eq '.pyc') { return $true }          # Python 字节码，装完自己会生成
   if ($f.FullName -match '\\app\\_build\\') { return $true }
   return $false
 }
@@ -96,8 +98,8 @@ function AddDir($absDir, $entryPrefix, $component, $excludePattern = '') {
 # ---------------- 1) core：代码 ----------------
 # 各目录排除项：版权素材（Live2D）与运行时缓存绝不进包
 $CORE_EXCLUDE = @{
-  tools = '\\tools\\(_历史|ffmpeg|live2d)\\'
-  panel = '\\panel\\pet\\model\\'
+  tools = '\\tools\\(_历史|ffmpeg|live2d)\\|\\(check-package\.ps1|_download-[^\\]*)$'
+  panel = '\\panel\\pet\\model(_nizima)?\\'
   app   = '\\app\\(_build|pet-data|EBWebView|panel-data|logs)\\'
 }
 foreach ($dir in 'knowledge','plugins','tools','panel','app','node_modules','若叶睦头像') {
@@ -120,8 +122,9 @@ $nc = Join-Path $src 'NapCat'
 if (-not (Test-Path $nc)) {
   Write-Warning '⚠ NapCat 目录不存在！装出来的机器人连不上 QQ。请先补装 NapCat 再打包。'
 } else {
-  # logs/cache 与登录数据库（.db/.db-shm/.db-wal）一律不进包，换机器重新扫码
-  AddDir $nc 'NapCat' 'core' "\\NapCat\\(logs|cache)\\|\.db(-shm|-wal)?$"
+  # logs/cache 与登录数据库（.db/.db-shm/.db-wal）一律不进包，换机器重新扫码；
+  # config 里的 onebot11_<QQ>.json / webui.json 带开发者的 QQ 号与 token，绝不能随包出去
+  AddDir $nc 'NapCat' 'core' "\\NapCat\\(logs|cache)\\|\.db(-shm|-wal)?$|\\napcat\\config\\(onebot11_|napcat_|napcat_protocol_|webui\.json)"
 }
 
 # ---------------- 2.5) pet：桌宠（Electron 运行时 + Live2D 模型） ----------------
@@ -166,7 +169,7 @@ if (Test-Path $libRoot) {
 AddDir (Join-Path $libRoot '音乐') '素材库/音乐' 'music'
 
 # ---------------- 6) voice：TTS / ASR ----------------
-foreach ($d in 'tts','asr') {
+foreach ($d in 'tts') {
   AddDir (Join-Path $src $d) $d 'voice'
 }
 
@@ -220,10 +223,15 @@ $models = $models | Sort-Object -Property @{Expression={$_.sizeMB};Descending=$t
 foreach ($m in $models) {
   $comp = $m.component
   AddFile (Join-Path $src ($m.manifest -replace '/','\')) $m.manifest $comp
-  foreach ($b in $m.blobs) {
-    $bp = Join-Path $base ('blobs\' + $b.name)
-    if (Test-Path $bp) { AddFile $bp ("models/blobs/" + $b.name) $comp }
+  if ($IncludeModels) {
+    foreach ($b in $m.blobs) {
+      $bp = Join-Path $base ('blobs\' + $b.name)
+      if (Test-Path $bp) { AddFile $bp ("models/blobs/" + $b.name) $comp }
+    }
   }
+}
+if (-not $IncludeModels) {
+  Write-Output '模型权重未进 payload（由 build-models.ps1 单独生成 models.zip）'
 }
 foreach ($dir in @('manifests-v2','manifests','metadata')) {
   $p = Join-Path $base $dir
@@ -274,6 +282,20 @@ foreach ($k in @('models-base','models-14b')) {
     defaultOn = ($k -eq 'models-base')   # 9B 默认勾选；14B 进包但不默认勾（显存 9.8GB）
     fileCount = $a.files
     sizeMB = [math]::Round($a.bytes / 1MB, 1)
+  }
+}
+
+# 模型不进 payload 时，组件体积仍要按模型实际大小显示（否则安装器会显示 0 MB）
+if (-not $IncludeModels) {
+  foreach ($k in @('models-base','models-14b')) {
+    $set = @{}
+    foreach ($m in $models) {
+      if ($m.component -ne $k) { continue }
+      foreach ($b in $m.blobs) { $set[$b.name] = $b.mb }
+    }
+    $sum = 0; foreach ($v in $set.Values) { $sum += $v }
+    $node = $compOut | Where-Object { $_.id -eq $k } | Select-Object -First 1
+    if ($node) { $node.sizeMB = [math]::Round($sum, 1); $node.fileCount = $set.Count }
   }
 }
 

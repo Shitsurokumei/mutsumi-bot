@@ -7,7 +7,8 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $root = Split-Path -Parent $PSScriptRoot
 $napcatNode = Join-Path $root 'NapCat\node.exe'
 $node = if (Test-Path $napcatNode) { $napcatNode } else { 'node.exe' }
-$sysNode = 'node.exe'
+# 没装 Node 的机器也要能起网关：优先用安装包自带的 NapCat\node.exe
+$sysNode = $node
 
 function PortUp($p) {
     try { return [bool](Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue) } catch { return $false }
@@ -38,8 +39,11 @@ Info '正在启动…'
 
 # 1) Ollama
 if (-not (PortUp 11434)) {
-    $ollama = Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'
-    if (Test-Path $ollama) {
+    $ollama = @(
+        (Join-Path $root 'ollama\ollama.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe')
+    ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+    if ($ollama) {
         Start-Process -FilePath $ollama -ArgumentList 'serve' -WindowStyle Hidden | Out-Null
         Start-Sleep -Seconds 3
         Info ('Ollama: ' + $(if (PortUp 11434) { '已启动' } else { '启动失败（模型可能不可用）' }))

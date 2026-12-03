@@ -552,18 +552,25 @@ const actions = {
     try { pid = Number(fs.readFileSync(path.join(ROOT, 'panel-data', 'pet.pid'), 'utf8').trim()); } catch (e) {}
     let alive = false;
     if (pid) { try { process.kill(pid, 0); alive = true; } catch (e) { alive = false; } }
-    return { running: alive, pid };
+    let model = 'mutsumi';
+    try { const j = JSON.parse(fs.readFileSync(path.join(ROOT, 'panel-data', 'pet.json'), 'utf8')); if (j.model === 'nizima') model = 'nizima'; } catch (e) {}
+    return { running: alive, pid, model };
   },
-  async petStart() {
+  async petStart(model) {
     const st = await actions.petStatus();
-    if (st.running) return { started: false, msg: '已经在运行' };
+    if (st.running) return { started: false, msg: '已经在运行（先停止再切换）' };
+    const cfgPath = path.join(ROOT, 'panel-data', 'pet.json');
+    let cfg = {};
+    try { cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) || {}; } catch (e) {}
+    cfg.model = model === 'nizima' ? 'nizima' : 'mutsumi';
+    try { fs.mkdirSync(path.dirname(cfgPath), { recursive: true }); fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), 'utf8'); } catch (e) {}
     const appDir = path.join(ROOT, 'pet-electron');
     const exe = path.join(appDir, 'node_modules', 'electron', 'dist', 'electron.exe');
     if (!fs.existsSync(exe)) throw new Error('没找到 electron（pet-electron 依赖未安装）');
     const child = spawn(exe, [appDir], { cwd: appDir, detached: true, stdio: 'ignore', windowsHide: true });
     child.unref();
-    log('已启动桌宠');
-    return { started: true };
+    log('已启动桌宠：' + cfg.model);
+    return { started: true, model: cfg.model };
   },
   async petStop() {
     const st = await actions.petStatus();
@@ -610,6 +617,12 @@ const actions = {
     }
     log('桌宠点击穿透：' + (on ? '开' : '关'));
     return { clickThrough: !!on };
+  },
+
+  async openModelLab() {
+    const url = 'http://127.0.0.1:6702/pet/model-lab.html';
+    try { spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); } catch (e) {}
+    return { url };
   },
 
   async ingest() {

@@ -32,10 +32,11 @@ class Item
 
 static class Program
 {
-    const string Ver = "2.2.3";
+    const string Ver = "2.2.4";
 
     static string appDir;
     static string payload;
+    static string modelsZip = "";
     static string manifestPath;
     static string installDir;
     static string dataDir;
@@ -114,6 +115,7 @@ static class Program
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
+        modelsZip = FindModelsZip();
         installDir = @"D:\睦子米";
         dataDir = @"M:\睦子米";
 
@@ -134,6 +136,28 @@ static class Program
     }
 
     // ---------------- 清单 ----------------
+    // 模型包（models.zip）与安装程序分开放：同目录、上级目录、或旁边的「本地模型」文件夹
+    static string FindModelsZip()
+    {
+        try
+        {
+            string baseDir = appDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string parent = Path.GetDirectoryName(baseDir);
+            string[] cands = new string[]
+            {
+                Path.Combine(appDir, "models.zip"),
+                Path.Combine(appDir, "本地模型", "models.zip"),
+                parent == null ? "" : Path.Combine(parent, "models.zip"),
+                parent == null ? "" : Path.Combine(parent, "本地模型", "models.zip"),
+                parent == null ? "" : Path.Combine(parent, "models", "models.zip"),
+            };
+            foreach (string c in cands)
+                if (!string.IsNullOrEmpty(c) && File.Exists(c)) return c;
+        }
+        catch (Exception) { }
+        return "";
+    }
+
     static void LoadManifest()
     {
         if (!File.Exists(manifestPath)) return;
@@ -952,9 +976,11 @@ static class Program
             }
             else gpuLine = "没检测到 NVIDIA 显卡（nvidia-smi 不可用）";
 
+            string pickWarn = string.IsNullOrEmpty(modelsZip) ? "⚠ 未找到 models.zip：本次只能装程序，模型会跳过。\r\n" : "";
             string line1 = (picked == 0)
                 ? "未选择模型：装完后需要用 API 服务，或之后补装"
                 : ("已选 " + picked + " 个模型，约 " + FmtMB(sum) + "（共用底模已去重）" + free);
+            line1 = pickWarn + line1;
             string line2 = gpuLine;
             string line3 = "对话模型同一时间只驻留一个，切换时自动卸载；识图 / 记忆模型很小，可和小模型共存";
             lblModelTotal.Text = line1 + "\r\n" + line2 + "\r\n" + line3;
@@ -1158,12 +1184,30 @@ static class Program
                 Dictionary<string, double> uniq = new Dictionary<string, double>();
                 foreach (Item m in models) if (m.box != null && m.box.Checked) foreach (KeyValuePair<string, double> kv in m.blobSizes) uniq[kv.Key] = kv.Value;
                 foreach (double v in uniq.Values) need += v;
+                // 组件体积（素材库 / 音乐 / 语音 / 桌宠…）—— 以前漏算，会装到一半满盘
+                foreach (Item c in components)
+                {
+                    if (c.id != null && c.id.StartsWith("models")) continue;   // 模型已按 blob 去重算过
+                    if (c.on) need += c.sizeMB;
+                }
                 need += 80;   // 程序本体
                 DriveInfo di = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(installDir)));
+                // 压缩包本身也占盘；只在同一个分区时才计入
+                try
+                {
+                    string rootTarget = Path.GetPathRoot(Path.GetFullPath(di.Name));
+                    if (string.Equals(Path.GetPathRoot(Path.GetFullPath(payload)), rootTarget, StringComparison.OrdinalIgnoreCase))
+                        need += new FileInfo(payload).Length / 1024.0 / 1024.0;
+                    if (!string.IsNullOrEmpty(modelsZip) && File.Exists(modelsZip) &&
+                        string.Equals(Path.GetPathRoot(Path.GetFullPath(modelsZip)), rootTarget, StringComparison.OrdinalIgnoreCase))
+                        need += new FileInfo(modelsZip).Length / 1024.0 / 1024.0;
+                }
+                catch (Exception) { }
                 if (di.AvailableFreeSpace / 1024.0 / 1024.0 < need * 1.05)
                 {
-                    MessageBox.Show("目标盘空间可能不够：需要约 " + FmtMB(need) + "，可用 " + FmtMB(di.AvailableFreeSpace / 1024.0 / 1024.0) + "。",
-                        "睦子米 安装程序", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    DialogResult dr = MessageBox.Show("目标盘空间可能不够：需要约 " + FmtMB(need) + "（已含压缩包本身），可用 " + FmtMB(di.AvailableFreeSpace / 1024.0 / 1024.0) + "。\r\n\r\n仍然继续安装？（空间不足会中途失败）",
+                        "睦子米 安装程序", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                    if (dr != DialogResult.Yes) { Go(1); return; }
                 }
             }
             catch (Exception) { }
@@ -1243,12 +1287,14 @@ static class Program
                 // 先记下包里到底有哪些条目，便于提示「选中的模型未随包」
                 HashSet<string> zipPaths = new HashSet<string>();
                 foreach (ZipArchiveEntry ze in zip.Entries) zipPaths.Add(ze.FullName.Replace('\\', '/'));
+                bool haveModelPack = !string.IsNullOrEmpty(modelsZip) && File.Exists(modelsZip);
+                Log(haveModelPack ? ("模型包：" + modelsZip) : "⚠ 没找到 models.zip，勾选的模型会装不上");
                 foreach (Item mm in models)
                 {
                     if (mm.box == null || !mm.box.Checked) continue;
                     bool present = false;
                     foreach (string bn in mm.blobSizes.Keys) { if (zipPaths.Contains("models/blobs/" + bn)) { present = true; break; } }
-                    if (!present) Log("⚠ " + mm.label + "：这个安装包里没有它的权重文件，本次跳过（正式包会带）");
+                    if (!present && !haveModelPack) Log("⚠ " + mm.label + "：没有找到它的权重文件（既不在 payload 也不在 models.zip），本次跳过");
                 }
 
                 int total = zip.Entries.Count, i = 0, done = 0, skipped = 0;
@@ -1280,10 +1326,50 @@ static class Program
                 Log("解压完成：写入 " + done + " 个文件 / " + FmtMB(bytes / 1024.0 / 1024.0) + "，按选择跳过 " + skipped + " 个。");
             }
 
-            Status("写入称呼与地区…", 78);
+            // ---- 模型包（与安装程序分开的 models.zip）----
+            if (pickedModels.Count > 0)
+            {
+                if (!string.IsNullOrEmpty(modelsZip) && File.Exists(modelsZip))
+                {
+                    Status("写入模型（单独模型包）…", 78);
+                    try
+                    {
+                        using (ZipArchive mz = ZipFile.OpenRead(modelsZip))
+                        {
+                            int total2 = mz.Entries.Count, j = 0, done2 = 0;
+                            long bytes2 = 0;
+                            foreach (ZipArchiveEntry e in mz.Entries)
+                            {
+                                j++;
+                                if (string.IsNullOrEmpty(e.Name)) continue;
+                                string p2 = e.FullName.Replace('\\', '/');
+                                bool want;
+                                if (p2.StartsWith("models/blobs/")) want = wantBlobs.Contains(p2);
+                                else if (p2.StartsWith("models/manifests") || p2.StartsWith("models/metadata")) want = true;
+                                else want = false;
+                                if (!want) continue;
+                                string dest2 = Path.Combine(installDir, e.FullName.Replace('/', '\\'));
+                                string dir2 = Path.GetDirectoryName(dest2);
+                                if (!Directory.Exists(dir2)) Directory.CreateDirectory(dir2);
+                                e.ExtractToFile(dest2, true);
+                                bytes2 += e.Length; done2++;
+                                if (j % 2 == 0 || j == total2) Status("写入模型 " + j + " / " + total2 + "（" + FmtMB(bytes2 / 1024.0 / 1024.0) + "）", 78 + (int)(j * 7.0 / Math.Max(1, total2)));
+                            }
+                            Log("模型写入：" + done2 + " 个文件 / " + FmtMB(bytes2 / 1024.0 / 1024.0));
+                        }
+                    }
+                    catch (Exception ex) { Log("✘ 模型包解压失败：" + ex.Message + "（可稍后把 models.zip 解压到安装目录的 models\\ 下）"); }
+                }
+                else
+                {
+                    Log("⚠ 未找到 models.zip：本次只装程序。补装：把 models.zip 放到安装目录上级的「本地模型」文件夹后重跑安装器，或手动解压到 models\\");
+                }
+            }
+
+            Status("写入称呼与地区…", 87);
             ApplyPersonaAndRegion();
 
-            Status("准备数据目录…", 80);
+            Status("准备数据目录…", 89);
             foreach (string d in new string[] { "memory", "memory\\users", "panel-data", "logs" })
             {
                 string p = Path.Combine(installDir, d);
@@ -1408,6 +1494,10 @@ static class Program
                 File.WriteAllText(cfg, s, new UTF8Encoding(false));
                 Log("config.yaml：称呼=" + name + "，天气城市=" + (regionCity.Length > 0 ? regionCity : "（保持默认）"));
             }
+
+            // 后端选择：分发版用知识网关（qq-multi-model.exe 不再随包）
+            File.WriteAllText(Path.Combine(installDir, "backend.txt"), "gateway\r\n", new UTF8Encoding(false));
+            Log("backend.txt 已写入：gateway");
 
             string core = Path.Combine(installDir, "knowledge", "core.md");
             if (File.Exists(core))

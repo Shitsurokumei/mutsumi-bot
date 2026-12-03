@@ -1,16 +1,13 @@
 {
-    "product":  "睦子米",
-    "version":  "2.2.3",
-    "build":  "2026-12-03",
-    "components":  {
-                       "qq-multi-model":  "v2.2.0",
-                       "napcat":  "v4.18.42",
-                       "gateway":  "v2.5.0",
-                       "installer":  "v2.2.3",
-                       "plugins":  [
-                                       "image-send",
-                                       "music-send"
-                                   ]
-                   },
-    "notes":  "2.2.3：修复全新安装后控制台 6702 打不开——启动脚本会自动拉起控制台；控制台/启动器改用安装包自带的 Node（NapCat\\node.exe），没装 Node 的机器也能启动"
+    "product": "睦子米",
+    "version": "2.2.4",
+    "build": "2026-12-03",
+    "components": {
+        "qq-multi-model": "v2.2.0（不再随包）",
+        "napcat": "v4.18.42",
+        "gateway": "v2.6.0",
+        "installer": "v2.2.4",
+        "plugins": ["image-send", "music-send"]
+    },
+    "notes": "2.2.4：安装包拆分——本地模型单独成 models.zip，安装器按勾选解压；全新安装自动用网关后端（backend.txt 自动写）；Ollama 用安装目录自带版本；whisper 权重随语音包；修空间检查与桌宠/猫娘页面显示"
 }

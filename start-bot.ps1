@@ -46,6 +46,13 @@ if (Test-Path $backendFile) {
 }
 $gwJs = Join-Path $root 'knowledge-gateway.js'
 
+# 全新安装没有 backend.txt：默认用网关（代码在 knowledge-gateway.js，随包自带），
+# 只有明确写了 bot 且 qq-multi-model.exe 真的存在时才走老后端。
+if ($backend -eq 'bot' -and -not (Test-Path $exe) -and (Test-Path $gwJs)) {
+    $backend = 'gateway'
+    Write-Warn '没有 backend.txt，且未找到 qq-multi-model.exe —— 自动使用知识网关后端。'
+}
+
 $missing = @()
 if ($backend -eq 'gateway') {
     if (-not (Test-Path $gwJs)) { $missing += "知识网关: $gwJs" }
@@ -108,8 +115,12 @@ if ($ollamaUp) {
     Write-Ok 'Ollama 正在运行'
 } else {
     Write-Warn 'Ollama 没在跑，尝试拉起...'
-    $ollamaExe = Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe'
-    if (Test-Path $ollamaExe) {
+    # 安装包自带 ollama\ 就在安装目录；也兼容用户自己装在 LOCALAPPDATA 的情况
+    $ollamaExe = @(
+        (Join-Path $root 'ollama\ollama.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Programs\Ollama\ollama.exe')
+    ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+    if ($ollamaExe) {
         Start-Process -FilePath $ollamaExe -ArgumentList 'serve' -WindowStyle Hidden
         $sw = [Diagnostics.Stopwatch]::StartNew()
         while ($sw.Elapsed.TotalSeconds -lt 30) {
@@ -118,7 +129,7 @@ if ($ollamaUp) {
         }
         if ($ollamaUp) { Write-Ok 'Ollama 已启动' } else { Write-Warn 'Ollama 仍未就绪，机器人可能无法回复' }
     } else {
-        Write-Warn "找不到 $ollamaExe，请手动启动 Ollama"
+        Write-Warn '安装目录和 LOCALAPPDATA 里都没找到 ollama.exe，请手动启动 Ollama'
     }
 }
 
@@ -361,7 +372,7 @@ if (-not $connected) {
 # 看门狗最后启动：此时网关与记录器已经在跑，它不会把"正在启动"误判成"挂了"
 $watchdog = Join-Path $root 'tools\watchdog.js'
 if (Test-Path $watchdog) {
-    try { Start-Process -FilePath 'node.exe' -ArgumentList @($watchdog) -WorkingDirectory $root -WindowStyle Hidden | Out-Null }
+    try { Start-Process -FilePath $node -ArgumentList @($watchdog) -WorkingDirectory $root -WindowStyle Hidden | Out-Null }
     catch { Write-Warn ('看门狗启动失败：' + $_.Exception.Message) }
 }
 

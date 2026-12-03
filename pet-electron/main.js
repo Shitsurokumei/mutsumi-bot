@@ -8,7 +8,8 @@ const CFG = path.join(ROOT, 'panel-data', 'pet.json');
 const PID = path.join(ROOT, 'panel-data', 'pet.pid');
 const PET_URL = process.env.PET_URL || 'http://127.0.0.1:6702/pet/index.html?overlay=1';
 const CONSOLE_URL = process.env.PET_CONSOLE_URL || 'http://127.0.0.1:6702/';
-const WIN_W = 150, WIN_H = 220;
+let WIN_W = 150, WIN_H = 220;
+let currentModel = 'mutsumi';
 
 let win = null;
 let clickThrough = false;
@@ -30,7 +31,7 @@ function savePos() {
   try {
     const b = win.getBounds();
     fs.mkdirSync(path.dirname(CFG), { recursive: true });
-    fs.writeFileSync(CFG, JSON.stringify({ x: b.x, y: b.y, w: b.width, h: b.height, clickThrough }, null, 2), 'utf8');
+    fs.writeFileSync(CFG, JSON.stringify({ x: b.x, y: b.y, w: b.width, h: b.height, clickThrough, model: currentModel }, null, 2), 'utf8');
   } catch (e) {}
 }
 
@@ -83,8 +84,15 @@ function snap() {
 
 function createWindow() {
   const pos = loadPos();
+  currentModel = pos.model === 'nizima' ? 'nizima' : 'mutsumi';
+  // 分发版不带猫娘模型：找不到模型文件就退回睦子米，避免白窗
+  if (currentModel === 'nizima' && !fs.existsSync(path.join(ROOT, 'panel', 'pet', 'model_nizima', 'model3.json'))) {
+    currentModel = 'mutsumi';
+    log('nizima model missing, fallback to mutsumi');
+  }
+  if (currentModel === 'nizima') { WIN_W = 320; WIN_H = 560; } else { WIN_W = 150; WIN_H = 220; }
   const wa = screen.getPrimaryDisplay().workArea;
-  const w = 150, h = 220;
+  const w = WIN_W, h = WIN_H;
   const x = Math.max(wa.x, Math.min(pos.x == null ? wa.x + wa.width - w - 30 : pos.x, wa.x + wa.width - w));
   const y = Math.max(wa.y, Math.min(pos.y == null ? wa.y + wa.height - h - 40 : pos.y, wa.y + wa.height - h));
 
@@ -100,7 +108,10 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
   win.setAlwaysOnTop(true, 'screen-saver');
-  win.loadURL(PET_URL);
+  const modelPath = currentModel === 'nizima' ? 'model_nizima/model3.json' : 'model/model.model3.json';
+  const url = PET_URL + (PET_URL.indexOf('?') >= 0 ? '&' : '?') + 'model=' + encodeURIComponent(modelPath) +
+    (currentModel === 'nizima' ? '&upper=0' : '');
+  win.loadURL(url);
   // 上次的点击穿透状态也恢复
   clickThrough = !!pos.clickThrough;
   if (clickThrough) { try { win.setIgnoreMouseEvents(true, { forward: true }); } catch (e) {} }

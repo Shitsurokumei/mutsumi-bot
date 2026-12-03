@@ -3,7 +3,7 @@
 > 《BanG Dream!》若叶睦（Ave Mujica · Mortis）人设的 **QQ 机器人**：本地大模型 + 云端 API 双模式，
 > 带一个独立窗口控制台，能聊天、记事儿、发图、发歌、合成语音，也能被手机远程管理。
 
-![状态](https://img.shields.io/badge/version-2.0.3-7c9cff) ![平台](https://img.shields.io/badge/platform-Windows%2010%2F11-4ade80) ![许可](https://img.shields.io/badge/license-MIT-blue)
+![状态](https://img.shields.io/badge/version-2.2.4-7c9cff) ![平台](https://img.shields.io/badge/platform-Windows%2010%2F11-4ade80) ![许可](https://img.shields.io/badge/license-MIT-blue)
 
 ---
 
