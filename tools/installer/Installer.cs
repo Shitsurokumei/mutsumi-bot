@@ -1134,6 +1134,7 @@ static class Program
             }
             installDir = dir;
             dataDir = txtData.Text.Trim();
+            try { UpdateTotals(); } catch (Exception) { }   // 用新目录刷新可用空间
             Go(2);
             return;
         }
