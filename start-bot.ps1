@@ -22,6 +22,9 @@ function Write-Err($msg)  { Write-Host "  [错误] $msg" -ForegroundColor Red }
 # ---------------------------------------------------------- 定位文件
 $root = $PSScriptRoot
 if (-not $root) { $root = Split-Path -Parent $MyInvocation.MyCommand.Path }
+# 让 Node 信任系统里被安全软件（卡巴斯基等）注入的根证书，否则调用云端 API 会报 self-signed certificate
+$caFile = Join-Path $root 'panel-data\extra-ca.pem'
+if ((Test-Path $caFile) -and -not $env:NODE_EXTRA_CA_CERTS) { $env:NODE_EXTRA_CA_CERTS = $caFile }
 $exe   = Join-Path $root 'qq-multi-model.exe'
 $cfg   = Join-Path $root 'config.yaml'
 $botlog= Join-Path $root 'logs\bot.log'

@@ -676,9 +676,12 @@ async function unloadOtherModels(model) {
 function callModelRaw(model, system, messages, maxTokens) {
   return new Promise((resolve, reject) => {
     const mm = resolveModel(model);
+    // Kimi K 系列只允许 temperature=1，传 0.55 会被直接拒绝
+    const isKimiK = mm.provider === 'moonshot' && /^kimi-k/i.test(String(mm.model || ''));
+    const temperature = isKimiK ? 1 : CFG.temperature;
     const body = JSON.stringify({
       model: mm.model, messages: [{ role: 'system', content: system }, ...messages],
-      stream: false, max_tokens: maxTokens || CFG.maxTokens, temperature: CFG.temperature
+      stream: false, max_tokens: maxTokens || CFG.maxTokens, temperature
     });
     const isHttps = mm.baseUrl.startsWith('https://');
     let u;

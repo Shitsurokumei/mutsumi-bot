@@ -5,6 +5,9 @@ param([switch]$Stop)
 
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $root = Split-Path -Parent $PSScriptRoot
+# 信任安全软件的中间人根证书（存在时才设），否则云端 API 会报证书错误
+$caFile = Join-Path $root 'panel-data\extra-ca.pem'
+if ((Test-Path $caFile) -and -not $env:NODE_EXTRA_CA_CERTS) { $env:NODE_EXTRA_CA_CERTS = $caFile }
 $napcatNode = Join-Path $root 'NapCat\node.exe'
 $node = if (Test-Path $napcatNode) { $napcatNode } else { 'node.exe' }
 # 没装 Node 的机器也要能起网关：优先用安装包自带的 NapCat\node.exe
