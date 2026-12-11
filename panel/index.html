@@ -165,6 +165,7 @@
         </div>
         <div class="toolbar wrap">
           <button id="qqRefreshQr" class="ghost">刷新二维码</button>
+          <button id="qqFix" class="ghost">修复接入</button>
           <a id="qrDownload" class="btn-link hidden" download="mutsumi-login-qr.png">下载二维码</a>
           <button id="qqAskScan" class="ghost">手机扫码说明</button>
           <button id="qqLogBtn" class="ghost">查看 NapCat 输出</button>
@@ -598,6 +599,19 @@
           <button id="ovSave" class="primary">保存并生效</button>
           <span id="ovMsg" class="muted small"></span>
         </div>
+      </section>
+
+      <section class="panel">
+        <h2>群聊主动回复 <span class="muted small">勾选的群不用 @ 也会回</span></h2>
+        <div class="toolbar wrap">
+          <label class="chk"><input type="checkbox" id="agEnable"><span>开启群聊主动回复</span></label>
+          <label>冷却秒数 <input id="agCooldown" type="number" min="0" max="3600" step="1" value="20" style="width:90px"></label>
+          <button id="agRefresh" class="ghost">刷新群列表</button>
+          <button id="agSave" class="primary">保存</button>
+          <span id="agMsg" class="muted small"></span>
+        </div>
+        <div id="agGroupList" style="max-height:240px;overflow:auto;margin-top:10px"></div>
+        <p class="muted small">只对勾选的群生效；受冷却秒数限制，防止刷屏（默认 20 秒）。未勾选任何群时等于关闭。</p>
       </section>
 
       <section class="panel">

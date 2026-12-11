@@ -157,6 +157,42 @@ async function checkNapCat() {
   return { level: 'warn', title: 'NapCat 6099', detail: '未监听', action: '点『重启 NapCat』，或检查 QQ 是否已登录' };
 }
 
+async function checkOnebotClients() {
+  const dir = P('NapCat/napcat/config');
+  let files = [];
+  try {
+    files = fs.readdirSync(dir)
+      .filter((f) => /^onebot11_\d+\.json$/i.test(f))
+      .map((f) => { const p2 = path.join(dir, f); let t = 0; try { t = fs.statSync(p2).mtimeMs; } catch (e) {} return { f, p: p2, t }; })
+      .sort((a, b) => b.t - a.t);
+  } catch (e) {
+    return { level: 'warn', title: 'OneBot 接入配置', detail: 'NapCat 的 config 目录不存在（NapCat 没装或被删）', action: '重装 NapCat 组件' };
+  }
+  if (!files.length) {
+    return { level: 'warn', title: 'OneBot 接入配置', detail: '还没有 onebot11_<QQ号>.json：NapCat 尚未扫码登录成功', action: '面板 → QQ 连接 → 扫码登录，登录成功后点「修复接入」' };
+  }
+  const txt = readCfgText();
+  const port = (txt.match(/onebot:[\s\S]{0,400}?\n\s*port:\s*(\d+)/) || [])[1] || '6700';
+  const token = (txt.match(/access_token:\s*"([^"]*)"/) || [])[1] || '';
+  const want = 'ws://127.0.0.1:' + port + '/onebot';
+  const bad = [];
+  for (const it of files) {
+    let j = null;
+    try { j = JSON.parse(fs.readFileSync(it.p, 'utf8')); } catch (e) { bad.push(it.f + '（不是合法 JSON）'); continue; }
+    const clients = (j && j.network && Array.isArray(j.network.websocketClients)) ? j.network.websocketClients : [];
+    const c = clients.find((x) => x && String(x.url || '').trim() === want);
+    if (!c) { bad.push(it.f + '（缺 ' + want + '）'); continue; }
+    if (c.enable === false) { bad.push(it.f + '（' + want + ' 被禁用）'); continue; }
+    if (token && String(c.token || '') !== token) { bad.push(it.f + '（token 与 config.yaml 不一致）'); continue; }
+    return { level: 'ok', title: 'OneBot 接入配置', detail: it.f + ' 里有 ' + want + '，token 已对齐' };
+  }
+  return {
+    level: 'error', title: 'OneBot 接入配置',
+    detail: 'QQ 能登录，但 NapCat 不会往网关拨号，所以面板显示「已登录 / 未连上」、账号是 —。问题：' + bad.slice(0, 3).join('；'),
+    action: '面板 → QQ 连接 →「修复接入」（补写客户端并重启 NapCat）；仍不行看 logs\\gateway.log 有没有「鉴权失败」',
+  };
+}
+
 async function checkOllama(modelsInfo) {
   const up = await probePort(11434);
   if (!up) return { level: 'error', title: 'Ollama 11434', detail: '未监听（没装或没启动）', action: '点『启动 Ollama』；若用 API，可忽略这条' };
@@ -178,6 +214,33 @@ async function checkOllama(modelsInfo) {
     return { level: 'error', title: 'Ollama 11434', detail, action: mismatch ? '点『同步模型目录到系统变量』并重启 Ollama' : '安装模型组件（9B 最小可用）' };
   }
   return { level: 'ok', title: 'Ollama 11434', detail: '对话模型 ' + chat.length + ' 个：' + chat.slice(0, 4).join(', ') };
+}
+
+// TTS 参考音频：换机安装最容易坏的一项（打包时路径可能是开发机的绝对路径）
+function checkTTSRefs() {
+  const txt = read('tools/tts-refs.json');
+  if (!txt) return { level: 'error', title: 'TTS 参考音频', detail: 'tools\\tts-refs.json 不存在，语音合成必然失败', action: '恢复 tools\\tts-refs.json（或重装语音包）' };
+  let refs;
+  try { refs = JSON.parse(txt); } catch (e) { return { level: 'error', title: 'TTS 参考音频', detail: 'tts-refs.json 不是合法 JSON', action: '恢复 tools\\tts-refs.json' }; }
+  const abs = (p) => (path.isAbsolute(p) ? p : P(p));
+  const bad = [];
+  for (const k of Object.keys(refs || {})) {
+    const raw = String((refs[k] && refs[k].audio) || '');
+    const cands = [];
+    if (raw) cands.push(raw);
+    const m = raw.match(/(?:^|[\\/])(tts[\\/].*)$/i);
+    if (m) cands.push(path.join(ROOT, m[1]));
+    cands.push(path.join(ROOT, raw.replace(/^[A-Za-z]:[\\/]/, '')));
+    let ok = false;
+    for (const c of cands) { try { if (c && fs.existsSync(abs(c))) { ok = true; break; } } catch (e) {} }
+    if (!ok) bad.push(k + '(' + (raw || '空') + ')');
+  }
+  if (!bad.length) return { level: 'ok', title: 'TTS 参考音频', detail: '4 条情绪的参考音频都能找到' };
+  return {
+    level: 'error', title: 'TTS 参考音频',
+    detail: '找不到：' + bad.join('、') + '。语音服务端口是通的，但每次合成都会返回 400 tts failed，所以只发文字没语音条。',
+    action: '把 tools\\tts-refs.json 里的 audio 改成相对路径（tts/ai Mutsumi-Sound/...），或确认语音包已解压',
+  };
 }
 
 async function checkTTS() {
@@ -247,8 +310,8 @@ async function runAll(opts) {
   const providers = configuredProviders();
 
   const groups = await Promise.all([
-    checkGateway(), checkLogger(), checkPanel(), checkInternal(), checkNapCat(),
-    checkOllama(modelsInfo), checkTTS(), checkASR(), checkNetwork(o.offline),
+    checkGateway(), checkLogger(), checkPanel(), checkInternal(), checkNapCat(), checkOnebotClients(),
+    checkOllama(modelsInfo), checkTTS(), checkTTSRefs(), checkASR(), checkNetwork(o.offline),
   ]);
 
   const items = [];

@@ -8,11 +8,16 @@
 param(
     [Parameter(Mandatory = $true)][string]$NapCatConfig,   # 配置目录
     [Parameter(Mandatory = $true)][string]$Uin,
-    [Parameter(Mandatory = $true)][string]$Token
+    # 注意：不能设成 Mandatory。全新安装的 config.yaml 里 access_token 是空串，
+    # 命令行传 -Token "" 会被 PowerShell 当成「没给参数」，Mandatory 直接报错退出，
+    # 结果 WS 客户端一个都没写进去（QQ 已登录但网关 0 连接就是这个原因）。
+    [string]$Token = '',
+    [int]$Port = 6700                                      # 网关端口（跟 config.yaml 的 onebot.port 保持一致）
 )
 
 $ErrorActionPreference = 'Stop'
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$botUrl = "ws://127.0.0.1:$Port/onebot"
 
 $file = Join-Path $NapCatConfig "onebot11_$Uin.json"
 if (-not (Test-Path $NapCatConfig)) { New-Item -ItemType Directory -Path $NapCatConfig -Force | Out-Null }
@@ -56,11 +61,11 @@ function Has-Client($list, $url) {
     return $false
 }
 
-if (-not (Has-Client $clients 'ws://127.0.0.1:6700/onebot')) {
+if (-not (Has-Client $clients $botUrl)) {
     $clients += [pscustomobject]@{
         name                = 'qq-multi-model'
         enable              = $true
-        url                 = 'ws://127.0.0.1:6700/onebot'
+        url                 = $botUrl
         reportSelfMessage   = $false
         messagePostFormat   = 'array'
         token               = $Token
@@ -69,7 +74,25 @@ if (-not (Has-Client $clients 'ws://127.0.0.1:6700/onebot')) {
         reconnectInterval   = 3000
     }
     $changed = $true
-    Write-Host "  [OK] 已补写机器人 WS 客户端（6700）" -ForegroundColor Green
+    Write-Host "  [OK] 已补写机器人 WS 客户端（$Port）" -ForegroundColor Green
+}
+else {
+    # 客户端在，但 token / enable 不对：网关会直接 close（日志「鉴权失败，断开连接」），
+    # NapCat 界面依旧显示已登录。这里顺手对齐，自愈。
+    foreach ($c in $clients) {
+        if ($c.url -eq $botUrl) {
+            if ([string]$c.token -ne $Token) {
+                $c.token = $Token
+                $changed = $true
+                Write-Host '  [OK] 已对齐机器人 WS 客户端的 token' -ForegroundColor Green
+            }
+            if ($c.enable -eq $false) {
+                $c.enable = $true
+                $changed = $true
+                Write-Host '  [OK] 已重新启用机器人 WS 客户端' -ForegroundColor Green
+            }
+        }
+    }
 }
 
 if (-not (Has-Client $clients 'ws://127.0.0.1:6701/')) {

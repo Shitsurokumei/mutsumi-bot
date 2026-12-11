@@ -297,6 +297,44 @@ function start(opts = {}) {
         }
       }
 
+      // ---- 群聊主动回复（按群开关）----
+      if (p === '/api/group-active') {
+        if (req.method === 'GET') {
+          const ov = store.overrides() || {};
+          const g = (ov['chat.active_groups'] && typeof ov['chat.active_groups'] === 'object') ? ov['chat.active_groups'] : {};
+          const cd = Number(g.cooldown);
+          return sendJson(res, 200, {
+            ok: true,
+            enabled: !!g.enabled,
+            groups: Array.isArray(g.groups) ? g.groups.map(String) : [],
+            cooldown: isFinite(cd) && cd >= 0 ? cd : 20,
+          });
+        }
+        const b = await readBody(req);
+        const ov = store.overrides() || {};
+        const groups = Array.isArray(b.groups)
+          ? b.groups.map(x => String(x).replace(/\D/g, '')).filter(x => x.length >= 5).slice(0, 200)
+          : [];
+        const rawCd = Number(b.cooldown);
+        const cd = isFinite(rawCd) ? Math.max(0, Math.min(3600, Math.round(rawCd))) : 20;
+        ov['chat.active_groups'] = { enabled: !!b.enabled, groups, cooldown: cd };
+        store.setOverrides(ov);
+        store.audit({ who: user, ip, action: 'group-active', target: 'groups', detail: JSON.stringify(ov['chat.active_groups']) });
+        return sendJson(res, 200, { ok: true, enabled: ov['chat.active_groups'].enabled, groups, cooldown: cd });
+      }
+
+      // ---- 群列表（给选择器用）----
+      if (p === '/api/groups') {
+        try {
+          const r = await actions.contacts({ force: url.searchParams.get('force') === '1' });
+          const list = ((r && r.groups) || []).map(g => ({
+            id: String(g.group_id || g.id || ''),
+            name: g.group_name || g.name || '',
+          })).filter(x => x.id);
+          return sendJson(res, 200, { ok: true, groups: list });
+        } catch (e) { return sendJson(res, 200, { ok: false, error: e.message, groups: [] }); }
+      }
+
       // ---- 配置覆盖层 ----
       if (p === '/api/overrides') {
         if (req.method === 'GET') return sendJson(res, 200, { ok: true, overrides: store.overrides() });
@@ -317,7 +355,11 @@ function start(opts = {}) {
           const keep = {};
           if (typeof prev['defaults.model'] === 'string' && prev['defaults.model']) keep['defaults.model'] = prev['defaults.model'];
           if (typeof prev['chat.group_model'] === 'string' && prev['chat.group_model']) keep['chat.group_model'] = prev['chat.group_model'];
-          const merged = Object.assign(keep, clean);
+          // 从旧值开始，只覆盖本次提交的参数；weather.card / collab / 群聊主动回复等不被抹掉
+          const merged = Object.assign({}, prev);
+          for (const k of allow) delete merged[k];
+          delete merged['chat.group_model'];
+          Object.assign(merged, clean, keep);
           store.setOverrides(merged);
           store.audit({ who: user, ip, action: 'overrides', target: 'config', detail: JSON.stringify(merged) });
           return sendJson(res, 200, { ok: true, overrides: merged });
@@ -943,6 +985,14 @@ function start(opts = {}) {
           const st = await actions.qqRefresh();
           store.audit({ who: user, ip, action: 'qq-refresh-qr', target: 'NapCat', detail: String(st && st.loginPhase || '') });
           return sendJson(res, 200, { ok: true, state: st });
+        } catch (e) { return sendJson(res, 200, { ok: false, error: e.message }); }
+      }
+      // 一键修复接入：QQ 已登录但网关 0 连接时，补写 OneBot 客户端并重启 NapCat
+      if (p === '/api/qq/fix' && req.method === 'POST') {
+        try {
+          const r = await actions.fixQQ();
+          try { store.audit({ who: user, ip, action: 'qq-fix-onebot', target: 'NapCat', detail: String((r && r.msg) || '') }); } catch (e2) {}
+          return sendJson(res, 200, { ok: !!(r && r.ok), data: r, error: (r && !r.ok) ? r.msg : undefined });
         } catch (e) { return sendJson(res, 200, { ok: false, error: e.message }); }
       }
       if (p === '/api/contacts') {

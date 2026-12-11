@@ -72,7 +72,8 @@ Write-Ok '文件齐全'
 # ---------------------------------------------------------- 2. 读取配置
 $uin = $null
 $obFile = Get-ChildItem (Join-Path $ncconf 'onebot11_*.json') -ErrorAction SilentlyContinue |
-          Where-Object { $_.Name -match 'onebot11_(\d+)\.json' } | Select-Object -First 1
+          Where-Object { $_.Name -match 'onebot11_(\d+)\.json' } |
+          Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if ($obFile -and $obFile.Name -match 'onebot11_(\d+)\.json') { $uin = $Matches[1] }
 if (-not $uin) {
     Write-Warn '还没有登录记录，这是首次运行，改为扫码登录模式。'
@@ -102,9 +103,20 @@ Write-Ok "QQ 小号: $uin"
 Write-Ok "默认模型: $modelLine"
 
 # 确保 NapCat 里的两个 WebSocket 客户端存在（首次登录后需要补写）
-$ensureScript = Join-Path $root 'ensure-napcat-config.ps1'
-if (Test-Path $ensureScript) {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File $ensureScript -NapCatConfig $ncconf -Uin $uin -Token $token
+# 走 tools\fix-onebot.ps1：它会处理「token 为空不能传 -Token""」和端口读取，
+# 并回读校验真的写进去了；面板的「修复接入」用的也是它。
+$fixScript = Join-Path $root 'tools\fix-onebot.ps1'
+if (Test-Path $fixScript) {
+    $fixOut = & powershell -NoProfile -ExecutionPolicy Bypass -File $fixScript 2>&1
+    $fixRes = ([string](@($fixOut) | Where-Object { ([string]$_).Trim().StartsWith('RESULT=') } | Select-Object -First 1)).Trim()
+    if ($fixRes -eq 'RESULT=OK') { Write-Ok 'WS 客户端已就绪（6700）' }
+    elseif ($fixRes -eq 'RESULT=NOLOGIN') { Write-Warn '还没有登录记录：先扫码登录，再双击一次本脚本' }
+    else { Write-Warn 'WS 客户端补写失败，登录后点面板「修复接入」' }
+} else {
+    $ensureScript = Join-Path $root 'ensure-napcat-config.ps1'
+    if (Test-Path $ensureScript) {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $ensureScript -NapCatConfig $ncconf -Uin $uin
+    }
 }
 
 # ---------------------------------------------------------- 3. Ollama

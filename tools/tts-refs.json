@@ -1,21 +1,21 @@
 {
   "normal": {
-    "audio": "M:\\睦子米\\tts\\ai Mutsumi-Sound\\Mutsumi-Sound\\normal\\normal2.wav",
+    "audio": "tts/ai Mutsumi-Sound/Mutsumi-Sound/normal/normal2.wav",
     "text": "そようが心配してる 家に行きたい",
     "lang": "ja"
   },
   "cold": {
-    "audio": "M:\\睦子米\\tts\\ai Mutsumi-Sound\\Mutsumi-Sound\\cold\\cold1.wav",
+    "audio": "tts/ai Mutsumi-Sound/Mutsumi-Sound/cold/cold1.wav",
     "text": "私はバンド楽しいって思ったこと一度もない",
     "lang": "ja"
   },
   "doubt": {
-    "audio": "M:\\睦子米\\tts\\ai Mutsumi-Sound\\Mutsumi-Sound\\doubt\\doubt1.wav",
+    "audio": "tts/ai Mutsumi-Sound/Mutsumi-Sound/doubt/doubt1.wav",
     "text": "何の音楽を奏でるの?",
     "lang": "ja"
   },
   "excited": {
-    "audio": "M:\\睦子米\\tts\\ai Mutsumi-Sound\\Mutsumi-Sound\\excited\\excited1.wav",
+    "audio": "tts/ai Mutsumi-Sound/Mutsumi-Sound/excited/excited1.wav",
     "text": "月の森に来る ライブの日なの",
     "lang": "ja"
   }

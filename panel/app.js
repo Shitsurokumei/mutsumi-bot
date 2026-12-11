@@ -210,6 +210,7 @@ function showApp() {
   startStream();
   loadAudit();
   loadOverrides();
+  loadGroupActive();
   loadAutoStart();
   qqTick();
   setInterval(qqTick, 3000);
@@ -971,6 +972,9 @@ function renderQQ(st, err) {
   acc.textContent = st.qq ? st.qq + (st.nick ? '（' + st.nick + '）' : '') : '—';
   cn.textContent = st.online ? st.conns + ' 个连接' : '未连上';
   cn.className = st.online ? 'ok' : 'bad';
+  // 已登录但 0 连接：把「修复接入」按钮高亮，并把原因写在提示里
+  const fixBtn = $('#qqFix');
+  if (fixBtn) fixBtn.classList.toggle('attn', !!st.isLogin && !st.online);
 
   if (st.isLogin && qqState.wasLogin !== true) { qqState.wasLogin = true; loadContacts(true); }
   if (!st.isLogin) qqState.wasLogin = false;
@@ -981,6 +985,16 @@ function renderQQ(st, err) {
     initializing: '正在初始化，马上就好…',
   };
 
+  if (st.isLogin && !st.online) {
+    // 登录了但网关一条连接都没有：NapCat 的 onebot11 配置里缺 6700 客户端（新装机常见）
+    hint.textContent = st.autoFixing
+      ? 'QQ 已登录，但机器人还没接上（0 个连接）。正在自动修复…'
+      : 'QQ 已登录，但网关还没接到 NapCat（0 个连接）。点「修复接入」补写配置并重启 NapCat。' +
+        (st.repairMsg ? '（上次：' + st.repairMsg + '）' : '');
+    qqShowQR(false, '已登录，无需扫码');
+    qqState.url = '';
+    return;
+  }
   if (st.isLogin) {
     hint.textContent = 'QQ 已登录，机器人可正常收发。';
     qqShowQR(false, '已登录，无需扫码');
@@ -1290,6 +1304,52 @@ $('#logFilter').addEventListener('input', () => {
   box.scrollTop = box.scrollHeight;
 });
 $('#ovSave').addEventListener('click', saveOverrides);
+
+// ---- 群聊主动回复 ----
+let agGroups = [];
+async function loadGroupActive(force) {
+  try {
+    const j = await api('/api/group-active');
+    if ($('#agEnable')) $('#agEnable').checked = !!j.enabled;
+    if ($('#agCooldown')) $('#agCooldown').value = (j.cooldown === undefined ? 20 : j.cooldown);
+    const sel = new Set((j.groups || []).map(String));
+    const r = await api('/api/groups' + (force ? '?force=1' : ''));
+    if (r && r.ok) agGroups = r.groups || [];
+    renderAgGroups(sel);
+  } catch (e) {
+    renderAgGroups(new Set());
+  }
+}
+function renderAgGroups(sel) {
+  const box = $('#agGroupList');
+  if (!box) return;
+  if (!agGroups.length) {
+    box.innerHTML = '<span class="muted small">还没有群列表：等机器人进群并收到过消息，或点「刷新群列表」</span>';
+    return;
+  }
+  box.innerHTML = agGroups.slice()
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), 'zh-CN'))
+    .map(g => '<label class="chk" style="display:block;margin:4px 0"><input type="checkbox" data-gid="' +
+      escapeHtml(String(g.id)) + '"' + (sel.has(String(g.id)) ? ' checked' : '') + '><span>' +
+      escapeHtml(g.name || '') + '（' + escapeHtml(String(g.id)) + '）</span></label>')
+    .join('');
+}
+async function saveGroupActive() {
+  const groups = [];
+  document.querySelectorAll('#agGroupList input[data-gid]').forEach(c => { if (c.checked) groups.push(c.dataset.gid); });
+  try {
+    const j = await api('/api/group-active', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: $('#agEnable').checked, groups, cooldown: Number($('#agCooldown').value || 20) }),
+    });
+    $('#agMsg').textContent = j.ok
+      ? ('已保存：' + (j.enabled ? '开启' : '关闭') + '，' + groups.length + ' 个群')
+      : ('保存失败：' + (j.error || ''));
+  } catch (e) { $('#agMsg').textContent = '保存失败：' + e.message; }
+}
+if ($('#agSave')) $('#agSave').addEventListener('click', saveGroupActive);
+if ($('#agRefresh')) $('#agRefresh').addEventListener('click', () => loadGroupActive(true));
 async function botAction(op) {
   const text = op === 'start' ? '启动机器人（可能要等 10~30 秒）' : (op === 'stop' ? '停止机器人（控制台会保留）' : '现在整理记忆');
   if (!confirm(text + '？')) return;
@@ -1347,6 +1407,16 @@ $('#opKind').addEventListener('change', fillTargets);
 $('#opTargetSel').addEventListener('change', toggleManual);
 $('#opReload').addEventListener('click', () => loadContacts(true));
 $('#qqRefreshQr').addEventListener('click', () => qqRefresh());
+$('#qqFix').addEventListener('click', async () => {
+  const box = $('#qqResult');
+  box.classList.remove('hidden');
+  box.textContent = '正在补写 OneBot 配置并重启 NapCat，等 15~20 秒…';
+  try {
+    const j = await fetch('/api/qq/fix', { method: 'POST' }).then(r => r.json());
+    box.textContent = (j.data && j.data.msg) || j.error || (j.ok ? '已修复' : '修复失败');
+    qqTick();
+  } catch (e) { box.textContent = '修复失败：' + e.message; }
+});
 
 $('#apiReload').addEventListener('click', loadApi);
 $('#apiBackLocal').addEventListener('click', () => apiSwitch('ollama', 'mutsumi-14b'));

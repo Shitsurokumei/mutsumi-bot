@@ -31,6 +31,25 @@ function loadRefs() {
   catch { return null; }
 }
 
+// 参考音频路径兜底：
+//   1) 原样（绝对路径，本机开发时最准）
+//   2) 去掉盘符后挂到安装目录（打包后的 tts-refs.json 里可能残留开发机的 M:\睦子米\...）
+//   3) 相对安装目录
+// 换机器安装时靠 2/3 命中，避免 9880 报 "tts failed" 却看不出原因。
+function resolveRefAudio(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const cands = [];
+  if (path.isAbsolute(s)) cands.push(s);
+  const m = s.match(/(?:^|[\\/])(tts[\\/].*)$/i);
+  if (m) cands.push(path.join(ROOT, m[1]));
+  cands.push(path.join(ROOT, s.replace(/^[A-Za-z]:[\\/]/, '')));
+  for (const c of cands) {
+    try { if (fs.existsSync(c)) return c; } catch {}
+  }
+  throw new Error('参考音频不存在：' + s + '（试过 ' + cands.join(' | ') + '）');
+}
+
 function guessEmotion(text) {
   const t = String(text || '');
   if (/[?？]/.test(t)) return 'doubt';
@@ -89,7 +108,7 @@ async function synthesize(text, options = {}) {
   const body = {
     text: clean,
     text_lang: options.textLang || 'zh',
-    ref_audio_path: path.isAbsolute(ref.audio) ? ref.audio : path.join(ROOT, ref.audio),
+    ref_audio_path: resolveRefAudio(ref.audio),
     prompt_lang: ref.lang || 'zh',
     prompt_text: ref.text || '',
     text_split_method: 'cut0',     // 整句一次合成；cut5 会被服务端只取第一段（~1 秒）

@@ -79,6 +79,11 @@ chat:
   small_model_rules: true       # 非默认模型时追加一段格式硬要求
   reply_polish: true            # 输出格式兜底：剥引号、拆单段、禁代码块
   voice_enable: true            # 「语音 xxx」→ 发日语语音条（整段朗读，长回复拆多条）
+  # ---- 语音翻译（中→日）----
+  translate_model: ""            # 留空 = 用当前已加载的模型（避免换模型）
+  translate_max_tokens: 800      # 别设 400：会让“会思考”的模型烧光预算后返回空
+  translate_fallback: "zh"       # zh=翻译失败时用中文合成 / skip=只发文字
+  translate_timeout_seconds: 90
   busy_reply: "……等一下，人有点多。"
   cooldown_reply: "……说这么快做什么。"
   error_reply: "……我刚刚走神了，你再说一遍。"

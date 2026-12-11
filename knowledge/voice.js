@@ -42,6 +42,40 @@ async function wavToSilk(wavBuffer, tag) {
   return silkPath;
 }
 
+// ---------------- 翻译配置（config.yaml 的 chat 段，可用环境变量覆盖）----------------
+//   chat.translate_model        翻译专用模型，留空 = 用当前已加载的（避免换模型白等几十秒）
+//   chat.translate_max_tokens   默认 800（400 会让"会思考"的模型把预算烧光、返回空）
+//   chat.translate_fallback     翻译失败时：zh=用中文合成（字音对） / skip=只发文字
+function readChatSec() {
+  try {
+    const txt = fs.readFileSync(path.join(ROOT, 'config.yaml'), 'utf8');
+    const i = txt.indexOf('\nchat:');
+    return i >= 0 ? txt.slice(i) : '';
+  } catch (e) { return ''; }
+}
+const CHAT_SEC = readChatSec();
+function pickCfg(re, def) {
+  const m = CHAT_SEC.match(re);
+  return m ? String(m[1]).trim() : def;
+}
+const TRANS = {
+  model: process.env.MUTSUMI_TRANS_MODEL || pickCfg(/^\s*translate_model:\s*"([^"]*)"/m, ''),
+  maxTokens: Number(pickCfg(/^\s*translate_max_tokens:\s*(\d+)/m, 0)) || 800,
+  fallback: (process.env.MUTSUMI_TRANS_FALLBACK || pickCfg(/^\s*translate_fallback:\s*"([^"]*)"/m, '') || 'zh').toLowerCase(),
+  timeoutMs: (Number(pickCfg(/^\s*translate_timeout_seconds:\s*(\d+)/m, 0)) || 90) * 1000,
+};
+
+// 译文能不能拿去做日语 TTS：必须有假名，中文字符不能多，几乎不能有英文
+function isJa(t) {
+  const s = String(t || '');
+  if (!s) return false;
+  const kana = (s.match(/[\u3040-\u30ff]/g) || []).length;
+  const han = (s.match(/[\u4e00-\u9fff]/g) || []).length;
+  const latin = (s.match(/[A-Za-z]/g) || []).length;
+  const total = s.length || 1;
+  return kana >= 3 && han / total < 0.4 && latin / total < 0.1;
+}
+
 // 当前真正加载在显存里的对话模型（避免为了翻译把 14B 换成 9B，白等十几秒）
 let transModelCache = { at: 0, name: '' };
 function getJson(url, timeoutMs = 3000) {
@@ -58,7 +92,7 @@ function getJson(url, timeoutMs = 3000) {
 }
 async function pickTransModel() {
   if (transModelCache.name && Date.now() - transModelCache.at < 5000) return transModelCache.name;
-  let name = process.env.MUTSUMI_TRANS_MODEL || '';
+  let name = TRANS.model;
   if (!name) {
     try {
       const r = await getJson('http://127.0.0.1:11434/api/ps');
@@ -71,18 +105,11 @@ async function pickTransModel() {
 }
 
 // 中文 → 日语（用当前已加载的模型直译）
-async function translateOnce(text, timeoutMs) {
-  const model = await pickTransModel();
+// 关键：会"思考"的模型（14B）默认先想一段，把 num_predict 预算烧光就返回空；
+// 空译文以前会被当成日语去合成，于是中文被日语 G2P 念出来 = 乱码。这里修的就是这条链。
+function postChat(payload, timeoutMs) {
   return new Promise(resolve => {
-    const body = JSON.stringify({
-      model,
-      messages: [
-        { role: 'system', content: '你是翻译。把用户给的中文翻成自然口语化的日语，只输出日语译文，不要解释、不要加引号、不要漏句子。' },
-        { role: 'user', content: text },
-      ],
-      stream: false,
-      options: { temperature: 0.2, num_predict: 400 },
-    });
+    const body = JSON.stringify(payload);
     const req = http.request({
       hostname: '127.0.0.1', port: 11434, path: '/api/chat', method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
@@ -93,25 +120,64 @@ async function translateOnce(text, timeoutMs) {
       res.on('end', () => {
         try {
           const j = JSON.parse(d);
+          if (j.error) return resolve({ ok: false, error: String(j.error) });
           let t = ((j.message && j.message.content) || '').trim();
           t = t.replace(/^["「『]|["」』]$/g, '').replace(/\s+/g, ' ').trim();
-          resolve(t);
-        } catch { resolve(''); }
+          resolve({ ok: true, text: t, evalCount: j.eval_count || 0, thinking: String((j.message && j.message.thinking) || '') });
+        } catch (e) { resolve({ ok: false, error: 'parse' }); }
       });
     });
-    req.on('error', () => resolve(''));
-    req.setTimeout(timeoutMs, () => req.destroy());
+    req.on('error', e => resolve({ ok: false, error: e.message }));
+    req.setTimeout(timeoutMs, () => req.destroy(new Error('timeout')));
     req.write(body);
     req.end();
   });
 }
 
-async function translateJa(text) {
-  for (let i = 0; i < 2; i++) {
-    const t = await translateOnce(text, i === 0 ? 60000 : 90000);
-    if (t) return t;
+async function translateOnce(text, timeoutMs, opt) {
+  const o = opt || {};
+  const model = o.model || await pickTransModel();
+  const base = {
+    model,
+    messages: [
+      { role: 'system', content: '你是翻译。把用户给的中文翻成自然口语化的日语，只输出日语译文，不要解释、不要加引号、不要漏句子。' },
+      { role: 'user', content: text },
+    ],
+    stream: false,
+    // 不传 num_ctx：和主聊天保持同一套 runner 参数，否则 Ollama 会为了不同的上下文长度
+    // 重新加载模型（实测一次 37~54 秒），翻译反而更慢。
+    options: { temperature: o.temp == null ? 0.2 : o.temp, num_predict: o.maxTokens || TRANS.maxTokens },
+  };
+  // 先试着关掉思考；不支持 think 的模型（9B）会报错，再退回不传
+  let r = await postChat(Object.assign({}, base, { think: false }), timeoutMs);
+  if (!r.ok && /think/i.test(r.error || '')) r = await postChat(base, timeoutMs);
+  if (!r.ok) return { ok: false, error: r.error, model };
+  return { ok: true, text: r.text, model, thinking: r.thinking || '', evalCount: r.evalCount };
+}
+
+async function translateJa(text, diag) {
+  const tries = [
+    { timeoutMs: TRANS.timeoutMs, maxTokens: TRANS.maxTokens, temp: 0.2 },
+    { timeoutMs: TRANS.timeoutMs, maxTokens: Math.max(800, TRANS.maxTokens), temp: 0.1 },
+  ];
+  for (let i = 0; i < tries.length; i++) {
+    const r = await translateOnce(text, tries[i].timeoutMs, tries[i]);
+    if (r.ok && isJa(r.text)) return r.text;
+    if (diag) diag.push({ try: i + 1, model: r.model, ok: r.ok, error: r.error || '', len: (r.text || '').length, thinking: (r.thinking || '').length, evalCount: r.evalCount || 0 });
   }
   return '';
+}
+
+// 语音前清洗：emoji / 网址 / @ / 装饰符 → 它们对日语 G2P 都是垃圾输入
+function sanitizeForTts(t) {
+  return String(t || '')
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/@\S+/g, '')
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}\u{200D}\u{2B00}-\u{2BFF}]/gu, '')
+    .replace(/[♪♡♥♢♦★☆]+/g, '')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 // 去掉（动作）括号与【】内容：语音不念这些
@@ -164,20 +230,42 @@ function shorten(text, maxChars = 60) {
 // 主入口：整段读，只出日语语音条，返回 { ja: [silk...], jaText, chunks }
 async function buildVoice(text, log, maxChars = 80) {
   const t0 = Date.now();
-  const clean = stripActions(text);
+  const clean = sanitizeForTts(stripActions(text));
   if (!clean) throw new Error('语音文本为空');
 
-  // 1) 翻译成日语：短文本一次翻完；长的按句分段翻，避免输出被截断
+  // 1) 翻译成日语（长文本按句分段翻，逐段校验）
   const srcChunks = chunkText(clean, 120);
   const jaRaw = [];
-  if (srcChunks.length <= 1) {
-    const ja = await translateJa(clean);
-    jaRaw.push(ja || clean);
-  } else {
-    for (const c of srcChunks) {
-      const ja = await translateJa(c);
-      jaRaw.push(ja || c);
+  const diag = [];
+  let usedModel = '';
+  for (const c of srcChunks) {
+    const ja = await translateJa(c, diag);
+    if (!usedModel && diag.length) usedModel = diag[diag.length - 1].model || '';
+    jaRaw.push(ja);
+  }
+  const failed = jaRaw.filter(x => !x).length;
+
+  if (failed) {
+    // 关键：绝不能再拿中文去按日语合成（那就是“乱码”的来源）
+    if (log) {
+      const detail = diag.map(d => `第${d.try}次 ok=${d.ok} 思考=${d.thinking}字符 eval=${d.evalCount} 错误=${d.error || '无'}`).join('；');
+      log(`语音翻译失败 ${failed}/${srcChunks.length} 段（模型=${usedModel || '?'}，兜底=${TRANS.fallback}）` + (detail ? '｜' + detail : ''));
     }
+    if (TRANS.fallback !== 'zh') {
+      if (log) log('语音跳过：翻译不可用，本次只发文字');
+      return { ja: [], skipped: true, reason: 'translate-failed', model: usedModel };
+    }
+    // 中文兜底：音色还是睦子米，但字音至少是对的
+    const zhChunks = chunkText(clean, maxChars);
+    const zhSilks = [];
+    let zhMs = 0;
+    for (const zc of zhChunks) {
+      const res = await tts.synthesize(zc, { textLang: 'zh' });
+      zhMs += res.ms || 0;
+      zhSilks.push(await wavToSilk(res.audio, 'zh'));
+    }
+    if (log) log(`语音生成（中文兜底）：${clean.length} 字 → ${zhChunks.length} 条 / 合成 ${(zhMs / 1000).toFixed(1)}s / 总 ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+    return { ja: zhSilks, jaText: clean, chunks: zhChunks, src: clean, fallback: 'zh', model: usedModel };
   }
 
   // 2) 日语再按句切块，保证每条语音都不太长
@@ -193,8 +281,8 @@ async function buildVoice(text, log, maxChars = 80) {
     silks.push(await wavToSilk(res.audio, 'ja'));
   }
 
-  if (log) log(`语音生成：${clean.length} 字 → 日文 ${jaChunks.length} 条 / 合成 ${(ttsMs / 1000).toFixed(1)}s / 翻译模型=${await pickTransModel()} / 总 ${((Date.now() - t0) / 1000).toFixed(1)}s`);
-  return { ja: silks, jaText: jaChunks.join(''), chunks: jaChunks, src: clean };
+  if (log) log(`语音生成：${clean.length} 字 → 日文 ${jaChunks.length} 条 / 合成 ${(ttsMs / 1000).toFixed(1)}s / 翻译模型=${usedModel || await pickTransModel()} / 总 ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+  return { ja: silks, jaText: jaChunks.join(''), chunks: jaChunks, src: clean, model: usedModel };
 }
 
-module.exports = { buildVoice, translateJa, wavToSilk, shorten, stripActions, chunkText };
+module.exports = { buildVoice, translateJa, wavToSilk, shorten, stripActions, chunkText, isJa, sanitizeForTts, TRANS };

@@ -487,13 +487,70 @@ async function ttsPreview(text) {
   return { text: t.slice(0, 120), kb: +(fs.statSync(out).size / 1024).toFixed(0), ms: (res && res.ms) || 0, lang: isJa ? 'ja' : 'zh' };
 }
 
+// ---------------- QQ 接入修复 ----------------
+// 症状：QQ 已登录、网关 0 连接、账号 —。原因通常是 NapCat 的 onebot11_<uin>.json 里
+// 没有指向网关（6700）的反向 WS 客户端（新装机、NapCat 重建过配置都会这样）。
+// 修法：补写配置 + 重启 NapCat，让它拿着新配置重新连。
+let qqRepair = { noConn: 0, running: false, lastAt: 0, lastMsg: '', fails: 0 };
+
+async function fixQQImpl(opts) {
+  const o = opts || {};
+  let out = '';
+  try {
+    const r = await runPs('tools/fix-onebot.ps1', [], 90000);
+    out = String(r.output || '');
+  } catch (e) {
+    return { ok: false, msg: '补写 OneBot 客户端失败：' + e.message };
+  }
+  const result = (out.match(/^RESULT=(.+)$/m) || [])[1] || '';
+  const uin = (out.match(/^UIN=(\d+)$/m) || [])[1] || '';
+  if (result === 'NOLOGIN') {
+    return { ok: false, nologin: true, msg: '还没有登录记录：先扫码让 QQ 登录成功，再点一次「修复接入」。' };
+  }
+  if (result !== 'OK') {
+    const tail = out.split(/\r?\n/).filter(Boolean).slice(-3).join(' / ');
+    return { ok: false, msg: '补写 OneBot 客户端失败' + (tail ? '：' + tail : '（脚本没有输出）') };
+  }
+  if (o.writeOnly) return { ok: true, uin, msg: '已为账号 ' + (uin || '当前登录号') + ' 补写 6700 客户端。' };
+  await restartNapcat();
+  qqRepair.noConn = 0;
+  return { ok: true, uin, msg: '已为账号 ' + (uin || '当前登录号') + ' 补写 6700 客户端并重启 NapCat，约 10~20 秒后看「网关连接」。' };
+}
+
+// 面板轮询 /qq/state 时顺手自检：已登录但没连接连续 3 次（约 10 秒）就自动修一次，60 秒内不重复
+async function qqStateImpl() {
+  const st = (await gw('GET', '/qq', null, 6000)).state;
+  if (!st) return st;
+  if (st.isLogin && !st.online) {
+    qqRepair.noConn++;
+    if (!qqRepair.running && qqRepair.noConn >= 3 && qqRepair.fails < 3 && Date.now() - qqRepair.lastAt > 60000) {
+      qqRepair.running = true;
+      qqRepair.lastAt = Date.now();
+      log('检测到「QQ 已登录但网关 0 连接」，自动补写 OneBot 客户端…');
+      fixQQImpl({}).then(r => {
+        qqRepair.lastMsg = r.msg || '';
+        qqRepair.fails = r.ok ? 0 : (qqRepair.fails + 1);
+        if (qqRepair.fails >= 3) qqRepair.lastMsg = '自动修复连续失败 3 次，已暂停；请检查 logs\\gateway.log 或点「修复接入」手动重试';
+        log('自动修复接入：' + (r.msg || (r.ok ? '完成' : '失败')));
+      }).catch(e => log('自动修复接入失败：' + e.message))
+        .finally(() => { qqRepair.running = false; qqRepair.noConn = 0; });
+    }
+  } else if (st.online) {
+    qqRepair.noConn = 0;
+  }
+  st.autoFixing = qqRepair.running;
+  st.repairMsg = qqRepair.lastMsg || '';
+  return st;
+}
+
 const actions = {
   async sendText(a) { return (await gw('POST', '/action', { op: 'sendText', args: a })).result; },
   async runPlugin(a) { return (await gw('POST', '/action', { op: 'runPlugin', args: a })).result; },
   async clearCache(a) { return (await gw('POST', '/action', { op: 'clearCache', args: a })).result; },
   async rebuildIndex() { return (await gw('POST', '/action', { op: 'rebuildIndex', args: {} })).result; },
 
-  async qqState() { return (await gw('GET', '/qq', null, 6000)).state; },
+  async qqState() { return await qqStateImpl(); },
+  async fixQQ(a) { return await fixQQImpl(a || {}); },
   async qqRefresh() { return (await gw('POST', '/qq/refresh', {}, 9000)).state; },
   async autostart(a) {
     if (a && typeof a.enabled === 'boolean') setAutostart(a.enabled);

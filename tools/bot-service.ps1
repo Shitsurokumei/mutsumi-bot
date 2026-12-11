@@ -52,6 +52,20 @@ if (-not (PortUp 11434)) {
     }
 } else { Info 'Ollama: 已在运行' }
 
+# 1.5) 补写 OneBot 反向 WS 客户端
+# 全新安装的包里不带 onebot11_<uin>.json：NapCat 扫码登录后才自己生成，而且生成的是空配置
+# （network.websocketClients = []）——这样 QQ 已登录、网关却是 0 连接。面板启动路径以前不补写，
+# 只有 start-bot.ps1 补，所以纯面板操作的用户永远连不上。这里每次启动都先补一次（幂等）。
+$fixPs = Join-Path $root 'tools\fix-onebot.ps1'
+if (Test-Path $fixPs) {
+    $fixOut = & powershell -NoProfile -ExecutionPolicy Bypass -File $fixPs 2>&1
+    $res = @($fixOut) | Where-Object { ([string]$_).Trim().StartsWith('RESULT=') } | Select-Object -First 1
+    $res = ([string]$res).Trim()
+    if ($res -eq 'RESULT=OK') { Info '接入配置: 已就绪（6700 客户端已在 NapCat 配置里）' }
+    elseif ($res -eq 'RESULT=NOLOGIN') { Info '接入配置: 还没有登录记录，扫码登录后点面板「修复接入」' }
+    else { Info '接入配置: 补写失败，登录后点面板「修复接入」' }
+}
+
 # 2) NapCat（输出同时写到 logs\napcat.out.log，控制台网页里能直接看）
 $napcatKids = Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -match 'index\.js' }

@@ -899,6 +899,25 @@ function weatherCardOn() {
   return on;
 }
 
+// 群聊主动回复：控制台可对指定群开启（overrides.chat.active_groups），5 秒热读
+let agCache = { at: 0, val: { enabled: false, groups: [], cooldown: 20 } };
+function activeGroupsOn() {
+  if (Date.now() - agCache.at < 5000) return agCache.val;
+  const val = { enabled: false, groups: [], cooldown: 20 };
+  try {
+    const ov = JSON.parse(fs.readFileSync(path.join(BASE, 'panel-data', 'overrides.json'), 'utf8'));
+    const g = ov && ov['chat.active_groups'];
+    if (g && typeof g === 'object') {
+      val.enabled = !!g.enabled;
+      val.groups = Array.isArray(g.groups) ? g.groups.map(String).filter(Boolean).slice(0, 200) : [];
+      const cd = Number(g.cooldown);
+      val.cooldown = isFinite(cd) && cd >= 0 && cd <= 3600 ? cd : 20;
+    }
+  } catch (e) {}
+  agCache = { at: Date.now(), val };
+  return val;
+}
+
 async function isFriendQQ(ws, uid) {
   if (!friendCache || Date.now() - friendAt > 10 * 60 * 1000) {
     try {
@@ -1167,8 +1186,22 @@ wss.on('connection', (ws, req) => {
       const hit = CFG.groupKeywordEnable ? matchKeyword(text, CFG.groupKeywords) : '';
       const voiceMarked = /^[（(]\s*语音\s*[）)]/.test(text);   // 带括号的语音指令不需要 @/#
       try { pluginPending = plugins.some(p => typeof p.mod.isPending === 'function' && p.mod.isPending(key)); } catch (e) {}
-      if (CFG.groupNeedAt && !atMe && !prefixed && !hit && !voiceMarked && !pluginPending) return;
-      if (hit && !atMe && !prefixed) {
+      // 群聊主动回复：控制台按群开启后，这些群不用 @ / # / 关键词也会回（带冷却）
+      const ag = activeGroupsOn();
+      const activeHere = !!(ag.enabled && ag.groups.indexOf(String(ev.group_id)) >= 0);
+      if (activeHere) {
+        const cdMs = Math.max(0, Number(ag.cooldown) || 0) * 1000;
+        const lastAct = s.lastActiveReply || 0;
+        if (cdMs > 0 && Date.now() - lastAct < cdMs) {
+          log(`主动回复冷却中（群 ${ev.group_id}，剩 ${Math.ceil((cdMs - (Date.now() - lastAct)) / 1000)}s）`);
+          return;
+        }
+        s.lastActiveReply = Date.now();
+        addressed = true;
+        log(`主动回复（群 ${ev.group_id}）：${String(text).slice(0, 24)}`);
+      }
+      if (CFG.groupNeedAt && !atMe && !prefixed && !hit && !voiceMarked && !pluginPending && !activeHere) return;
+      if (!activeHere && hit && !atMe && !prefixed) {
         const waitMs = Math.max(0, CFG.groupKeywordCooldownMs || 0);
         const last = s.lastKeywordReply || 0;
         if (waitMs > 0 && Date.now() - last < waitMs) {
