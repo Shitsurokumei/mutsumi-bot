@@ -1,0 +1,16 @@
+{
+  "name": "睦子米",
+  "slug": "mutsumi",
+  "identifier": "com.mutsumi.pocket",
+  "version": "0.5.0",
+  "copyright": "© 2026 睦子米",
+  "out": "build",
+  "android": {
+    "minSdk": 26,
+    "cleartextLocalhost": true,
+    "gradle": {
+      "mirror": "https://mirrors.cloud.tencent.com/gradle",
+      "networkTimeout": 60000
+    }
+  }
+}

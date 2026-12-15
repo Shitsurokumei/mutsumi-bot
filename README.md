@@ -7,7 +7,33 @@
 
 ---
 
-## 功能
+## 下载
+
+### 手机端 App（Android APK · 原生非网页）
+
+[**下载 mutsumi-mobile-0.5.0.apk**](https://github.com/Shitsurokumei/mutsumi-bot/releases/download/mobile-v0.5.0/mutsumi-mobile-0.5.0.apk)（45 MB）· [源码 mobile-apk/](mobile-apk/) · [AAB](https://github.com/Shitsurokumei/mutsumi-bot/releases/download/mobile-v0.5.0/mutsumi-mobile-0.5.0.aab)
+
+- MyGo 原生 UI（Go 绘制，不是 WebView 网页版），包名 `com.mutsumi.pocket`
+- 状态 / 启停机器人 / QQ 二维码登录（存相册 + 跳 QQ 扫一扫）/ 设置（地址、口令、局域网开关、改口令、从相册选背景）
+- 「更多」19 个入口覆盖控制台除桌宠外的全部功能（操作台、记忆、知识、提醒、插件、模型与 API、参数、日志、诊断、用量、存档、搜索、戳一戳、天气、协作、搜索源、抓图、音乐入库、TTS 试听）
+- 用法：电脑控制台开启「允许局域网访问」→ App「设置」里填 `电脑IP:6702` 与面板口令（`panel-data\panel-password.txt`）
+
+### 本地模型（Release：models-v1）
+
+GitHub 单附件限制 2 GB，所以大文件分段存放：
+
+| 文件 | 内容 |
+|---|---|
+| `mutsumi-14b.gguf.part001` … `part005` | 私聊模型 mutsumi-14b（GGUF，8.37 GB） |
+| `mutsumi-9b.gguf.part001` … `part004` | 群聊模型 mutsumi-9b（GGUF，5.82 GB） |
+| `mutsumi-voice-models.zip.part001` … `part002` | 语音模型：GPT / SoVITS 微调权重、GPT-SoVITS 预训练、faster-whisper small、参考音频 |
+| `mutsumi-models-meta.zip` | Ollama manifest + 小 blob |
+| `SHA256SUMS.txt` | 全部文件 SHA256 |
+| `restore-models.ps1` + `还原模型.bat` | 一键拼接与安装 |
+
+还原：把 Release 的**全部文件**下载到同一个文件夹 → 双击 `还原模型.bat` → 遇到提示输入睦子米安装目录（可直接回车跳过语音）→ 按提示重启 Ollama → `ollama list` 能看到 `mutsumi-14b` / `mutsumi-9b`。
+
+---
 
 | 模块 | 说明 |
 |---|---|
