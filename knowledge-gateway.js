@@ -1224,6 +1224,25 @@ wss.on('connection', (ws, req) => {
       return;
     }
 
+    // 带括号的「（语音）xxx」：先把前缀剥掉再往下走，这样「（语音）天气」「（语音）提醒我…」
+    // 「（语音）搜索…」这些指令在群里也能正常命中；以前前缀要等到后面才剥，
+    // 群里带语音的天气会被当成普通聊天，天气不出图。
+    let voiceAfterEarly = false;
+    if (CFG.voiceEnable && voiceMod && !s.voiceBusy) {
+      const vm0 = text.match(/^[（(]\s*语音\s*[）)]\s*[:：]?[，,、\s]*([\s\S]*)$/);
+      if (vm0) {
+        const content0 = (vm0[1] || '').trim();
+        if (!content0) {
+          await reply(ws, ev, '……要我说什么？');
+          return;
+        }
+        text = content0;
+        voiceAfterEarly = true;
+        addressed = true;          // 带括号的语音指令不需要 @ / # / 关键词
+        log(`语音请求（内容）：${content0.slice(0, 30)}`);
+      }
+    }
+
     // 群内多机器人仲裁：必须在任何取数/模型之前先分胜负
     // （放到天气/搜索取数之后，两边取数期间都以为对方没回，会两台一起发）
     const cmdText = text;
@@ -1433,14 +1452,12 @@ wss.on('connection', (ws, req) => {
     // 群里只回了个数字、插件又没接住：别丢给模型闲聊
     if (pluginPending && !addressed) return;
 
-    // 语音请求：必须带括号写成（语音）才算指令；群里被 @ / # 叫到时写「语音」也行
-    let voiceAfter = false;
-    if (CFG.voiceEnable && voiceMod && !s.voiceBusy) {
-      const marked = text.match(/^[（(]\s*语音\s*[）)]\s*[:：]?[，,、\s]*([\s\S]*)$/);
+    // 语音请求（不带括号的「语音 xxx」）：群里被 @ / # 叫到（addressed）才算指令；带括号的已在前面处理
+    let voiceAfter = voiceAfterEarly;
+    if (!voiceAfter && CFG.voiceEnable && voiceMod && !s.voiceBusy) {
       const bare = addressed ? text.match(/^(?:语音|用语音(?:说|回复|回答)?|读音)\s*[:：]?[，,、]?\s*([\s\S]*)$/) : null;
-      const vm = marked || bare;
-      if (vm) {
-        const content = (vm[1] || '').trim();
+      if (bare) {
+        const content = (bare[1] || '').trim();
         if (!content) {
           await reply(ws, ev, '……要我说什么？');
           return;
@@ -1602,7 +1619,7 @@ wss.on('connection', (ws, req) => {
       if (!weatherCardOn()) return;
       try {
         const png = await weatherMod.renderCard(weatherData, weatherAdvice);
-        if (!png) return;
+        if (!png) { log('天气图卡未生成（可能缺字体或模板，文字已发）'); return; }
         const b64 = fs.readFileSync(png).toString('base64');
         const params = ev.message_type === 'group'
           ? { group_id: ev.group_id, message: [{ type: 'image', data: { file: 'base64://' + b64 } }] }

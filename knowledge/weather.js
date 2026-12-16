@@ -265,22 +265,33 @@ function cacheSet(map, key, v) {
 }
 
 async function fetchWeather(query, opts = {}) {
-  const city = opts.city || extractCity(query) || readConfigCity() || '东京';
+  const asked = extractCity(query);
+  const city = opts.city || asked || readConfigCity() || '东京';
   const t0 = Date.now();
   const timings = {};
 
   // 日本：优先用 JMA（气象厅）官方预报，粒度到都道府县
   const rg = readRegionOverride();
-  if (rg && rg.country === '日本') {
-    const jk = 'jma:' + (rg.label || city);
+  // 默认地区是日本，且用户没另问别的城市时，才用默认地区（区/市町村也能用）
+  const useDefaultJp = !!(rg && rg.country === '日本' &&
+    (!asked || asked === rg.label || asked === rg.third || asked === rg.second || asked === rg.top));
+  if (useDefaultJp) {
+    const label = rg.label || rg.top || rg.second || city;
+    const jk = 'jma:' + label + '|' + (rg.top || '');
     const jc = cacheGet(wxCache, jk, WX_TTL);
     if (jc) { jc.timings = { cache: Date.now() - t0 }; return jc; }
-    try {
-      const jm = await fetchJma(rg.label || city);
-      jm.timings = { jma: Date.now() - t0 };
-      cacheSet(wxCache, jk, jm);
-      return jm;
-    } catch (e) { timings.jmaFail = Date.now() - t0; }
+    // JMA 预报只到都道府县：用户选的可能是区/市町村（如「世田谷区」），
+    // 依次拿 区 → 市 → 都道府县 去试，命中的那条按所选地区名展示。
+    const cands = [label, rg.second, rg.top].filter((v, i, a) => v && a.indexOf(v) === i);
+    for (const cn of cands) {
+      try {
+        const jm = await fetchJma(cn);
+        if (cn !== label) { jm.pref = jm.city; jm.city = label; }
+        jm.timings = { jma: Date.now() - t0 };
+        cacheSet(wxCache, jk, jm);
+        return jm;
+      } catch (e) { timings.jmaFail = Date.now() - t0; }
+    }
   }
 
   const gk = 'geo:' + city;
