@@ -100,10 +100,6 @@ function showPage(id) {
     if (id === 'weather') { initWeather(); loadWeatherPage(); }
     if (id === 'collab') loadCollab();
     if (id === 'pet') loadPetStatus();
-    if (id === 'nizima') {
-      const f = $('#nizimaLab');
-      if (f && f.dataset.loaded !== '1') { f.src = '/pet/model-lab.html'; f.dataset.loaded = '1'; }
-    }
     if (id === 'interact') loadInteraction();
     if (id === 'stats') loadUsage();
   }
@@ -1906,10 +1902,6 @@ async function savePassword() {
 
 if ($('#petStart')) $('#petStart').addEventListener('click', (e) => withBusy(e.currentTarget, () => petStart('mutsumi')));
 if ($('#petStartNizima')) $('#petStartNizima').addEventListener('click', (e) => withBusy(e.currentTarget, () => petStart('nizima')));
-if ($('#openModelLab')) $('#openModelLab').addEventListener('click', () => {
-  try { if (typeof ensureNizimaLab === 'function') ensureNizimaLab(); } catch (e) {}
-  showPage('nizima');
-});
 if ($('#petStop')) $('#petStop').addEventListener('click', (e) => withBusy(e.currentTarget, petStop));
 if ($('#petReload')) $('#petReload').addEventListener('click', (e) => withBusy(e.currentTarget, loadPetStatus));
 if ($('#petAuto')) $('#petAuto').addEventListener('change', (e) => setPetAuto(e.currentTarget.checked));
@@ -2068,27 +2060,11 @@ $('#jsonCancel').addEventListener('click', () => $('#jsonDlg').close());
   } catch (e) { showLogin(); }
 })();
 
-// 猫娘模型页：独立监听，保证首次点开也能加载 iframe
-function ensureNizimaLab() {
-  const f = document.getElementById('nizimaLab');
-  if (!f) return;
-  if (f.dataset.loaded !== '1') { f.src = '/pet/model-lab.html'; f.dataset.loaded = '1'; }
-}
-document.addEventListener('click', function (e) {
-  const b = e.target && e.target.closest ? e.target.closest('.nav-item') : null;
-  if (b && b.dataset.page === 'nizima') setTimeout(ensureNizimaLab, 0);
-}, true);
-if (location.hash === '#nizima') setTimeout(ensureNizimaLab, 300);
-
-// 猫娘模型是版权素材：分发版不带模型 → 隐藏「猫娘模型」页与启动按钮，避免 404 白屏
+// 分发版不带猫娘模型：隐藏「启动猫娘桌宠」按钮，避免空窗口
+if (location.hash === '#nizima') location.hash = '#pet';
 fetch('/api/nizima/state').then((r) => r.json()).then((st) => {
   if (st && st.available) return;
-  const nav = document.querySelector('.nav-item[data-page="nizima"]');
-  if (nav) nav.style.display = 'none';
-  ['petStartNizima', 'openModelLab'].forEach((id) => {
-    const b = document.getElementById(id);
-    if (b) b.style.display = 'none';
-  });
-  if (location.hash === '#nizima') { location.hash = '#pet'; }
+  const b = document.getElementById('petStartNizima');
+  if (b) b.style.display = 'none';
 }).catch(() => {});
 

@@ -41,10 +41,6 @@
         <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 21c0-3.5 3-6 7-6s7 2.5 7 6"/></svg>
         桌宠
       </button>
-      <button class="nav-item" data-page="nizima" data-title="猫娘模型">
-        <svg viewBox="0 0 24 24"><path d="M4 9l3-4 3 3h4l3-3 3 4v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="9.5" cy="12" r="1"/><circle cx="14.5" cy="12" r="1"/><path d="M9.5 16c1.5 1.2 3.5 1.2 5 0"/></svg>
-        猫娘模型
-      </button>
 
       <div class="nav-group" data-group="session">会话</div>
       <button class="nav-item" data-group="session" data-page="console" data-title="操作台">
@@ -363,12 +359,6 @@
       </section>
     </section>
 
-    <!-- 猫娘模型 -->
-    <section class="page" id="page-nizima">
-      <iframe id="nizimaLab" title="猫娘模型控制台" src="about:blank"
-        style="display:block;width:100%;height:calc(100vh - 92px);border:0;border-radius:14px;background:#0b1220"></iframe>
-    </section>
-
     <!-- 互动（戳一戳） -->
     <section class="page" id="page-interact">
       <section class="panel">
@@ -424,7 +414,6 @@
           <button id="petStartNizima" class="primary">启动猫娘桌宠</button>
           <button id="petStop" class="ghost">停止桌宠</button>
           <button id="petReload" class="ghost">刷新状态</button>
-          <button id="openModelLab" class="ghost">打开猫娘模型页</button>
         </div>
         <p class="muted small">两种桌宠二选一：睦子米（150×220，只露上半身）或猫娘（320×560，全身）。切换前先停止。安装时需勾选「桌宠」组件。</p>
         <div class="toolbar wrap" style="margin-top:6px">
