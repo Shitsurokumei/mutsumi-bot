@@ -229,8 +229,9 @@ function render() {
   const cards = [];
   const online = !!s.online;
   cards.push(s.gatewayDown
-    ? { k: '机器人', v: '未运行', cls: 'bad', sub: '点下方「启动机器人」' }
-    : { k: 'QQ 在线', v: online ? '在线' : '离线', cls: online ? 'ok' : 'bad', sub: `${s.conns || 0} 个连接` });
+    ? { k: 'QQ 机器人', v: '已停止', cls: 'bad', sub: '点下方「启动机器人」' }
+    : { k: 'QQ 机器人', v: '运行中', cls: 'ok', sub: online ? 'QQ 已在线' : 'QQ 离线（未登录）' });
+  cards.push({ k: 'QQ 在线', v: online ? '在线' : '离线', cls: online ? 'ok' : 'bad', sub: `${s.conns || 0} 个连接` });
   cards.push({ k: '当前模型', v: s.model || '-', sub: s.groupModel ? `群聊 ${s.groupModel}` : '' });
   const vram = (s.models || []).reduce((a, m) => a + (m.vramMB || 0), 0);
   cards.push({ k: '显存占用', v: vram ? (vram / 1024).toFixed(1) : '0', sub: 'GB / 12 GB' });
