@@ -2,12 +2,13 @@
   "name": "睦子米",
   "slug": "mutsumi",
   "identifier": "com.mutsumi.desktop",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "copyright": "© 2026 睦子米",
   "out": "build",
   "updates": {
     "publicKey": "H+cVvPCdnn0cHXBnrBPAHLTxtWSvibDKZ46XJR1UJ7o=",
     "github": "Shitsurokumei/mutsumi-bot",
-    "tagPrefix": "desktop-v"
+    "tagPrefix": "desktop-v",
+    "deltas": 0
   }
 }

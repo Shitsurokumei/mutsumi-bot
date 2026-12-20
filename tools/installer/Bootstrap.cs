@@ -1,6 +1,8 @@
-// 睦子米 在线安装引导程序（小体积）：从 GitHub Release 获取安装清单，
-// 在不同下载镜像间测速择优，下载 payload（及可选本地模型）分卷并校验 SHA256，
-// 然后启动完整安装向导。
+// 睦子米 在线安装引导程序（小体积）：
+//   · 从 GitHub Release 获取安装清单；对直连 / gh-proxy.com 等镜像测速择优
+//   · 分卷下载（3 线程并行 + 按 GitHub digest 校验 + 已完成分卷自动跳过 = 断点续传 + 真正可取消）
+//   · 程序包 payload.zip 必下；语音包 voice.zip 可选；本地模型包 models.zip 可选
+//   · 校验整包 SHA256 后启动完整安装向导 installer-full.exe
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -24,16 +26,19 @@ static class Bootstrap
     static readonly string[] MirrorNames = new string[] {
         "GitHub 直连", "gh-proxy.com", "ghfast.top", "ghproxy.net", "mirror.ghproxy.com"
     };
+    const int PartWorkers = 3;
 
     static Form form;
     static Label lblTitle, lblStatus, lblPct;
     static ProgressBar bar;
     static TextBox txtLog;
-    static CheckBox chkModels;
+    static CheckBox chkVoice, chkModels;
     static Button btnClose;
 
     static string workDir;
     static long totalAll = 0, doneAll = 0;
+    static volatile bool cancelRequested = false;
+    static volatile Exception workerError = null;
     static readonly object logLock = new object();
 
     [STAThread]
@@ -55,7 +60,7 @@ static class Bootstrap
     {
         form = new Form();
         form.Text = "睦子米 在线安装程序";
-        form.Width = 620; form.Height = 360;
+        form.Width = 640; form.Height = 420;
         form.StartPosition = FormStartPosition.CenterScreen;
         form.BackColor = Color.FromArgb(247, 248, 252);
         form.FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -73,7 +78,7 @@ static class Bootstrap
         form.Controls.Add(lblStatus);
 
         bar = new ProgressBar();
-        bar.Location = new Point(22, 86); bar.Width = 560; bar.Height = 20;
+        bar.Location = new Point(22, 86); bar.Width = 580; bar.Height = 20;
         form.Controls.Add(bar);
 
         lblPct = new Label();
@@ -81,21 +86,27 @@ static class Bootstrap
         lblPct.AutoSize = true; lblPct.Location = new Point(22, 112);
         form.Controls.Add(lblPct);
 
+        chkVoice = new CheckBox();
+        chkVoice.Text = "同时下载语音包（约 15 GB：TTS / ASR，不勾可稍后在安装目录补装）";
+        chkVoice.AutoSize = true; chkVoice.Location = new Point(22, 140);
+        chkVoice.Checked = true;
+        form.Controls.Add(chkVoice);
+
         chkModels = new CheckBox();
-        chkModels.Text = "同时下载本地模型包（约 28 GB，可稍后在安装目录补装）";
-        chkModels.AutoSize = true; chkModels.Location = new Point(22, 140);
+        chkModels.Text = "同时下载本地模型包（约 42 GB，可稍后在安装目录补装）";
+        chkModels.AutoSize = true; chkModels.Location = new Point(22, 166);
         form.Controls.Add(chkModels);
 
         txtLog = new TextBox();
         txtLog.Multiline = true; txtLog.ReadOnly = true; txtLog.ScrollBars = ScrollBars.Vertical;
-        txtLog.Location = new Point(22, 170); txtLog.Width = 560; txtLog.Height = 120;
+        txtLog.Location = new Point(22, 198); txtLog.Width = 580; txtLog.Height = 150;
         txtLog.BackColor = Color.White;
         form.Controls.Add(txtLog);
 
         btnClose = new Button();
         btnClose.Text = "取消";
-        btnClose.Location = new Point(500, 298); btnClose.Width = 82;
-        btnClose.Click += delegate { form.Close(); };
+        btnClose.Location = new Point(520, 358); btnClose.Width = 82;
+        btnClose.Click += delegate { cancelRequested = true; form.Close(); };
         form.Controls.Add(btnClose);
     }
 
@@ -131,18 +142,18 @@ static class Bootstrap
         catch (Exception) { }
     }
 
+    // 小文件（API 清单等）：只走直连 + 重试（镜像前缀不适用于 api.github.com）
     static Dictionary<string, string> DownloadSmall(string url, int timeoutMs)
     {
         Exception last = null;
-        // 只走直连（镜像前缀不适用于 api.github.com）；本机 github 域名的 DNS 会在多个 IP 间轮换，
-        // 部分 IP 不可达，单次超时后重试（配合 DnsRefreshTimeout=0 重新解析）即可命中可用 IP
         for (int attempt = 0; attempt < 6; attempt++)
         {
+            if (cancelRequested) throw new Exception("已取消");
             try
             {
                 HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
                 req.Timeout = timeoutMs; req.ReadWriteTimeout = timeoutMs;
-                req.UserAgent = "MutsumiInstaller/1.0"; req.AllowAutoRedirect = true;
+                req.UserAgent = "MutsumiInstaller/2.0"; req.AllowAutoRedirect = true;
                 using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
                 using (Stream s = resp.GetResponseStream())
                 using (StreamReader r = new StreamReader(s, Encoding.UTF8))
@@ -204,8 +215,10 @@ static class Bootstrap
             Dictionary<string, object> rel = FindRelease();
             string tag = Convert.ToString(rel["tag_name"]);
             Log("找到发布版本：" + tag);
+
             Dictionary<string, string> assets = new Dictionary<string, string>();
             Dictionary<string, long> sizes = new Dictionary<string, long>();
+            Dictionary<string, string> digests = new Dictionary<string, string>();
             foreach (object ao in (object[])rel["assets"])
             {
                 Dictionary<string, object> a = ao as Dictionary<string, object>;
@@ -213,13 +226,16 @@ static class Bootstrap
                 string n = Convert.ToString(a["name"]);
                 assets[n] = Convert.ToString(a["browser_download_url"]);
                 sizes[n] = a.ContainsKey("size") ? Convert.ToInt64(a["size"]) : 0;
+                digests[n] = a.ContainsKey("digest") ? Convert.ToString(a["digest"]) : "";
             }
+            AssetInfo.Set(digests, sizes);
 
-            // 先下载完整安装向导 + 清单 + 校验文件
             string fullExe = Path.Combine(workDir, "installer-full.exe");
             string manifest = Path.Combine(workDir, "installer-manifest.json");
             string payloadSha = Path.Combine(workDir, "payload.sha256");
             string payloadZip = Path.Combine(workDir, "payload.zip");
+            string voiceSha = Path.Combine(workDir, "voice.sha256");
+            string voiceZip = Path.Combine(workDir, "voice.zip");
             string modelsSha = Path.Combine(workDir, "models.sha256");
             string modelsZip = Path.Combine(workDir, "models.zip");
 
@@ -227,45 +243,30 @@ static class Bootstrap
             if (assets.ContainsKey("installer-manifest.json") && !File.Exists(manifest)) DownloadAsset(assets["installer-manifest.json"], manifest, "安装清单");
             if (assets.ContainsKey("payload.sha256") && !File.Exists(payloadSha)) DownloadAsset(assets["payload.sha256"], payloadSha, "payload 校验文件");
 
-            // payload（单文件或分卷）
-            List<string> payloadParts = PartsOf(assets, "payload");
-            bool needPayload = !File.Exists(payloadZip) || !VerifySha(payloadZip, payloadSha);
-            if (needPayload)
-            {
-                totalAll = 0; doneAll = 0;
-                foreach (string n in payloadParts) totalAll += sizes.ContainsKey(n) ? sizes[n] : 0;
-                Log("开始下载安装包 payload（" + payloadParts.Count + " 个文件，共 " + (totalAll / 1048576.0).ToString("0") + " MB）");
-                DownloadParts(payloadParts, assets, payloadZip, "payload");
-                if (File.Exists(payloadSha) && !VerifySha(payloadZip, payloadSha)) throw new Exception("payload 校验失败（SHA256 不匹配）");
-                Log("payload 下载并校验完成");
-            }
-            else Log("payload.zip 已存在且校验通过，跳过下载");
-
-            // 可选模型包
+            bool wantVoice = chkVoice.Checked && (HasArchive(assets, "voice.zip"));
+            if (wantVoice && assets.ContainsKey("voice.sha256") && !File.Exists(voiceSha)) DownloadAsset(assets["voice.sha256"], voiceSha, "语音包校验文件");
             bool wantModels = chkModels.Checked;
+            if (wantModels && assets.ContainsKey("models.sha256") && !File.Exists(modelsSha)) DownloadAsset(assets["models.sha256"], modelsSha, "模型校验文件");
+
+            // 1) 程序包（必下）
+            DownloadArchive(assets, "payload", payloadZip, payloadSha, "安装包 payload", true);
+
+            // 2) 语音包（可选）
+            if (wantVoice)
+                DownloadArchive(assets, "voice", voiceZip, voiceSha, "语音包 voice", true);
+            else if (chkVoice.Checked)
+                Log("该 Release 没有单独的语音包分卷，跳过（程序包内已含或不含均可继续安装）");
+
+            // 3) 本地模型包（可选）
             if (wantModels)
             {
-                if (assets.ContainsKey("models.sha256") && !File.Exists(modelsSha)) DownloadAsset(assets["models.sha256"], modelsSha, "模型校验文件");
-                List<string> modelParts = PartsOf(assets, "models");
-                if (modelParts.Count == 0)
-                {
-                    Log("该 Release 没有附带本地模型包，跳过模型下载（可稍后运行 还原模型.bat）");
-                }
-                else
-                {
-                    totalAll = 0; doneAll = 0;
-                    foreach (string n in modelParts) totalAll += sizes.ContainsKey(n) ? sizes[n] : 0;
-                    Log("开始下载本地模型包（" + modelParts.Count + " 个文件，共 " + (totalAll / 1048576.0).ToString("0") + " MB）");
-                    DownloadParts(modelParts, assets, modelsZip, "models");
-                    if (File.Exists(modelsSha) && !VerifySha(modelsZip, modelsSha)) throw new Exception("models.zip 校验失败（SHA256 不匹配）");
-                    Log("本地模型包下载并校验完成");
-                }
+                if (HasArchive(assets, "models.zip")) DownloadArchive(assets, "models", modelsZip, modelsSha, "本地模型包 models", true);
+                else Log("该 Release 没有附带本地模型包，跳过模型下载（可稍后运行 还原模型.bat）");
             }
 
-            string runExe = File.Exists(fullExe) ? fullExe : null;
-            if (runExe == null) throw new Exception("Release 中缺少 installer-full.exe（完整安装向导）");
+            if (!File.Exists(fullExe)) throw new Exception("Release 中缺少 installer-full.exe（完整安装向导）");
             Log("启动完整安装向导…");
-            ProcessStartInfo psi = new ProcessStartInfo(runExe);
+            ProcessStartInfo psi = new ProcessStartInfo(fullExe);
             psi.WorkingDirectory = workDir;
             psi.UseShellExecute = true;
             Process.Start(psi);
@@ -274,7 +275,7 @@ static class Bootstrap
         catch (Exception ex)
         {
             Log("失败：" + ex.Message);
-            SetStatus("下载失败：" + ex.Message);
+            SetStatus("下载失败：第 " + ex.Message);
             try
             {
                 form.Invoke((MethodInvoker)delegate {
@@ -283,6 +284,13 @@ static class Bootstrap
             }
             catch (Exception) { }
         }
+    }
+
+    static bool HasArchive(Dictionary<string, string> assets, string zipName)
+    {
+        if (assets.ContainsKey(zipName)) return true;
+        foreach (string n in assets.Keys) if (n.StartsWith(zipName + ".part")) return true;
+        return false;
     }
 
     static List<string> PartsOf(Dictionary<string, string> assets, string baseName)
@@ -299,61 +307,138 @@ static class Bootstrap
         return parts;
     }
 
-    static void DownloadAsset(string url, string dest, string label)
+    // 下载一个归档（单文件或分卷）：支持已下载分卷续传、3 线程并行、每卷 digest 校验、整包 SHA256 校验
+    static void DownloadArchive(Dictionary<string, string> assetsBase, string baseName, string destZip, string shaFile, string label, bool parallel)
     {
-        SetStatus("下载 " + label + "…");
-        DownloadUrlWithMirrors(url, dest);
-    }
-
-    static void DownloadParts(List<string> names, Dictionary<string, string> assets, string destZip, string label)
-    {
-        // 先测速排序镜像（用第一个分卷的前 128KB）
-        string firstUrl = assets[names[0]];
-        List<int> order = RankMirrors(firstUrl);
-        string partFile = destZip + ".part";
-        if (File.Exists(partFile)) File.Delete(partFile);
-        using (FileStream output = new FileStream(destZip + ".downloading", FileMode.Create, FileAccess.Write))
+        Dictionary<string, string> assets = assetsBase;
+        if (File.Exists(destZip) && VerifySha(destZip, shaFile))
         {
-            foreach (string n in names)
+            Log(label + "：已存在且校验通过，跳过下载");
+            return;
+        }
+        List<string> parts = PartsOf(assets, baseName);
+        if (parts.Count == 0) throw new Exception("Release 中缺少 " + baseName + ".zip（或其分卷）");
+        string partsDir = destZip + ".parts";
+        Directory.CreateDirectory(partsDir);
+
+        List<string> todo = new List<string>();
+        long skippedBytes = 0;
+        foreach (string n in parts)
+        {
+            string f = Path.Combine(partsDir, n);
+            if (File.Exists(f) && VerifyPart(f, n)) { skippedBytes += AssetInfo.Size(n); continue; }
+            if (File.Exists(f)) { try { File.Delete(f); } catch (Exception) { } }
+            todo.Add(n);
+        }
+        long totalTodo = 0;
+        foreach (string n in todo) totalTodo += AssetInfo.Size(n);
+        totalAll = totalTodo; doneAll = 0;
+        Log(label + "：" + parts.Count + " 卷，共 " + FmtMB(AssetInfo.TotalSize(parts)) + "；已完成 " + FmtMB(skippedBytes) + "，待下载 " + FmtMB(totalTodo));
+        SetProgress(0, Math.Max(1, totalTodo), "0.0 / " + FmtMB(totalTodo));
+
+        if (todo.Count > 0)
+        {
+            List<int> order = RankMirrors(assets[todo[0]]);
+            workerError = null;
+            int next = -1;
+            int workers = parallel ? Math.Min(PartWorkers, todo.Count) : 1;
+            Thread[] threads = new Thread[workers];
+            for (int w = 0; w < workers; w++)
             {
-                string url = assets[n];
-                Log("下载 " + n + "…");
-                bool ok = false;
-                Exception last = null;
-                // 每卷最多两轮（每轮遍历测速排序后的镜像）；先下到临时文件，成功再追加，避免失败重试时写坏目标文件
-                for (int round = 0; round < 2 && !ok; round++)
-                {
-                    foreach (int mi in order)
+                threads[w] = new Thread(delegate() {
+                    while (true)
                     {
-                        try
-                        {
-                            using (FileStream tmp = new FileStream(partFile, FileMode.Create, FileAccess.Write))
-                            {
-                                DownloadOne(MirrorPrefixes[mi] + url, tmp, true);
-                            }
-                            using (FileStream src = File.OpenRead(partFile))
-                            {
-                                byte[] cbuf = new byte[65536];
-                                int cn;
-                                while ((cn = src.Read(cbuf, 0, cbuf.Length)) > 0) output.Write(cbuf, 0, cn);
-                            }
-                            try { File.Delete(partFile); } catch (Exception) { }
-                            ok = true; break;
-                        }
-                        catch (Exception e)
-                        {
-                            last = e;
-                            try { File.Delete(partFile); } catch (Exception) { }
-                            Log("  镜像 " + MirrorNames[mi] + " 失败，换下一个：" + e.Message);
-                        }
+                        if (cancelRequested) { workerError = new Exception("已取消"); return; }
+                        if (workerError != null) return;
+                        int idx = Interlocked.Increment(ref next);
+                        if (idx >= todo.Count) return;
+                        string n = todo[idx];
+                        try { DownloadPart(n, assets[n], partsDir, order); }
+                        catch (Exception e) { workerError = e; return; }
                     }
-                    if (!ok && round == 0) Log("  本轮全部镜像失败，" + n + " 重试一次…");
+                });
+                threads[w].IsBackground = true;
+                threads[w].Start();
+            }
+            foreach (Thread t in threads) t.Join();
+            if (workerError != null) throw workerError;
+        }
+
+        // 合并分卷 -> destZip
+        Log("正在合并分卷…");
+        SetStatus("合并 " + baseName + ".zip …");
+        string tmpZip = destZip + ".downloading";
+        using (FileStream output = new FileStream(tmpZip, FileMode.Create, FileAccess.Write))
+        {
+            foreach (string n in parts)
+            {
+                if (cancelRequested) throw new Exception("已取消");
+                using (FileStream src = File.OpenRead(Path.Combine(partsDir, n)))
+                {
+                    byte[] buf = new byte[1024 * 1024];
+                    int r;
+                    while ((r = src.Read(buf, 0, buf.Length)) > 0) output.Write(buf, 0, r);
                 }
-                if (!ok) throw new Exception("下载 " + n + " 失败：" + (last != null ? last.Message : "未知错误"));
             }
         }
         if (File.Exists(destZip)) File.Delete(destZip);
-        File.Move(destZip + ".downloading", destZip);
+        File.Move(tmpZip, destZip);
+        try { Directory.Delete(partsDir, true); } catch (Exception) { }
+        if (!VerifySha(destZip, shaFile)) throw new Exception(baseName + ".zip 整包校验失败（SHA256 不匹配）");
+        Log(label + " 下载并校验完成");
+    }
+
+    static string FmtMB(double bytes) { return (bytes / 1048576.0).ToString("0") + " MB"; }
+
+    static bool VerifyPart(string file, string name)
+    {
+        long exp = AssetInfo.Size(name);
+        if (exp > 0 && new FileInfo(file).Length != exp) return false;
+        string dg = AssetInfo.Digest(name);
+        if (string.IsNullOrEmpty(dg)) return true;
+        return "sha256:" + Sha256File(file) == dg;
+    }
+
+    static string Sha256File(string file)
+    {
+        using (SHA256 sha = SHA256.Create())
+        using (FileStream fs = File.OpenRead(file))
+            return BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
+    }
+
+    static void DownloadPart(string name, string url, string partsDir, List<int> order)
+    {
+        string finalPath = Path.Combine(partsDir, name);
+        string tmpPath = finalPath + ".tmp";
+        Exception last = null;
+        for (int round = 0; round < 2; round++)
+        {
+            foreach (int mi in order)
+            {
+                if (cancelRequested) throw new Exception("已取消");
+                try
+                {
+                    using (FileStream fs = new FileStream(tmpPath, FileMode.Create, FileAccess.Write))
+                    {
+                        DownloadOne(MirrorPrefixes[mi] + url, fs);
+                    }
+                    if (!VerifyPart(tmpPath, name)) throw new Exception("digest 校验不匹配");
+                    if (File.Exists(finalPath)) File.Delete(finalPath);
+                    File.Move(tmpPath, finalPath);
+                    Log("  完成 " + name + "（" + MirrorNames[mi] + "）");
+                    return;
+                }
+                catch (Exception e)
+                {
+                    last = e;
+                    try { if (File.Exists(tmpPath)) File.Delete(tmpPath); } catch (Exception) { }
+                    if (cancelRequested) throw new Exception("已取消");
+                    Log("  " + name + " 走 " + MirrorNames[mi] + " 失败：" + e.Message);
+                }
+            }
+            if (round == 0) Log("  " + name + " 本轮镜像都失败，重试一次…");
+        }
+        throw new Exception("下载 " + name + " 失败：" + (last != null ? last.Message : "未知错误"));
     }
 
     static List<int> RankMirrors(string sampleUrl)
@@ -364,8 +449,8 @@ static class Bootstrap
             try
             {
                 HttpWebRequest req = (HttpWebRequest)WebRequest.Create(MirrorPrefixes[i] + sampleUrl);
-                req.Timeout = 6000; req.ReadWriteTimeout = 6000;
-                req.UserAgent = "MutsumiInstaller/1.0";
+                req.Timeout = 5000; req.ReadWriteTimeout = 5000;
+                req.UserAgent = "MutsumiInstaller/2.0";
                 req.AddRange(0, 131071);
                 Stopwatch sw = Stopwatch.StartNew();
                 long got = 0;
@@ -391,33 +476,33 @@ static class Bootstrap
         return order;
     }
 
-    static void DownloadUrlWithMirrors(string url, string dest)
+    static void DownloadAsset(string url, string dest, string label)
     {
+        SetStatus("下载 " + label + "…");
         Exception last = null;
         for (int round = 0; round < 3; round++)
         {
             foreach (string pre in MirrorPrefixes)
             {
+                if (cancelRequested) throw new Exception("已取消");
                 try
                 {
                     using (FileStream fs = new FileStream(dest, FileMode.Create, FileAccess.Write))
-                    {
-                        DownloadOne(pre + url, fs, false);
-                    }
+                        DownloadOne(pre + url, fs);
                     return;
                 }
                 catch (Exception e) { last = e; }
             }
             Thread.Sleep(700);
         }
-        throw new Exception("下载失败：" + (last != null ? last.Message : "未知错误"));
+        throw new Exception("下载 " + label + " 失败：" + (last != null ? last.Message : "未知错误"));
     }
 
-    static void DownloadOne(string url, Stream output, bool sizesSafe)
+    static void DownloadOne(string url, Stream output)
     {
         HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
         req.Timeout = 30000; req.ReadWriteTimeout = 30000;
-        req.UserAgent = "MutsumiInstaller/1.0"; req.AllowAutoRedirect = true;
+        req.UserAgent = "MutsumiInstaller/2.0"; req.AllowAutoRedirect = true;
         using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
         using (Stream s = resp.GetResponseStream())
         {
@@ -425,12 +510,12 @@ static class Bootstrap
             int n;
             while ((n = s.Read(buf, 0, buf.Length)) > 0)
             {
+                if (cancelRequested) throw new Exception("已取消");
                 output.Write(buf, 0, n);
-                doneAll += n;
+                long dd = Interlocked.Add(ref doneAll, n);
                 if (totalAll > 0)
                 {
-                    long dd = doneAll;
-                    SetProgress(dd, totalAll, (dd / 1048576.0).ToString("0.0") + " / " + (totalAll / 1048576.0).ToString("0.0") + " MB");
+                    SetProgress(dd, totalAll, (dd / 1048576.0).ToString("0") + " / " + (totalAll / 1048576.0).ToString("0") + " MB");
                 }
             }
         }
@@ -440,15 +525,20 @@ static class Bootstrap
     {
         try
         {
-            if (!File.Exists(shaFile)) return true;
+            if (!File.Exists(shaFile)) return false;   // 有分卷时没有校验文件不算通过，强制重新校验/下载
             string expected = File.ReadAllText(shaFile).Trim().Split(' ')[0].Trim().ToLowerInvariant();
-            using (SHA256 sha = SHA256.Create())
-            using (FileStream fs = File.OpenRead(file))
-            {
-                string got = BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "").ToLowerInvariant();
-                return got == expected;
-            }
+            return Sha256File(file) == expected;
         }
         catch (Exception) { return false; }
+    }
+
+    static class AssetInfo
+    {
+        static Dictionary<string, string> digests = new Dictionary<string, string>();
+        static Dictionary<string, long> sizes = new Dictionary<string, long>();
+        public static void Set(Dictionary<string, string> d, Dictionary<string, long> s) { digests = d; sizes = s; }
+        public static string Digest(string name) { return digests.ContainsKey(name) ? digests[name] : ""; }
+        public static long Size(string name) { return sizes.ContainsKey(name) ? sizes[name] : 0; }
+        public static long TotalSize(List<string> names) { long t = 0; foreach (string n in names) t += Size(n); return t; }
     }
 }

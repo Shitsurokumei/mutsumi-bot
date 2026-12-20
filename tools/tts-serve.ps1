@@ -30,6 +30,8 @@ if ($Stop) {
 if (Test-Port) { Write-Host '  tts already listening on 9880'; return }
 if (-not (Test-Path $py)) { Write-Host ('  tts runtime not found: ' + $py); return }
 
+# 清掉外部 shell 可能带来的 PYTHONUTF8：部分 .pth 文件不是 UTF-8，带上它 python 启动会直接崩
+Remove-Item Env:PYTHONUTF8 -ErrorAction SilentlyContinue
 $env:PYTHONIOENCODING = 'utf-8'
 Start-Process -FilePath $py `
     -ArgumentList 'api_v2.py', '-a', '127.0.0.1', '-p', "$port", '-c', 'GPT_SoVITS/configs/tts_infer.yaml' `

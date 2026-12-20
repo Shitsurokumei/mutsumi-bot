@@ -26,7 +26,7 @@ while ($round -lt 6) {
     $victims = @()
     $victims += @(Get-Process -Name 'qq-multi-model' -ErrorAction SilentlyContinue)
     $victims += @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
-                  Where-Object { ($_.ExecutablePath -and $_.ExecutablePath -ieq $node) -or ($_.CommandLine -match 'knowledge-gateway\.js|memory-logger\.js') })
+                  Where-Object { (($_.ExecutablePath -and $_.ExecutablePath -ieq $node) -or ($_.CommandLine -match 'knowledge-gateway\.js|memory-logger\.js')) -and ($_.CommandLine -notmatch 'panel-host\.js') })
     if ($victims.Count -eq 0) { break }
 
     foreach ($v in $victims) {
@@ -77,7 +77,7 @@ Start-Sleep -Milliseconds 500
 $left = 0
 $left += @(Get-Process -Name 'qq-multi-model' -ErrorAction SilentlyContinue).Count
 $left += @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
-           Where-Object { ($_.ExecutablePath -and $_.ExecutablePath -ieq $node) -or ($_.CommandLine -match 'knowledge-gateway\.js|memory-logger\.js') }).Count
+           Where-Object { (($_.ExecutablePath -and $_.ExecutablePath -ieq $node) -or ($_.CommandLine -match 'knowledge-gateway\.js|memory-logger\.js')) -and ($_.CommandLine -notmatch 'panel-host\.js') }).Count
 
 Write-Host ''
 if ($killed -eq 0) {

@@ -1667,26 +1667,36 @@ wss.on('connection', (ws, req) => {
       } catch (e) { log('天气语音失败: ' + e.message); }
     }
 
-    // 语音请求：把刚刚的文字整段念成日语语音条，长回复拆成多条依次发（文字已经先发出去了）
+    // 语音请求：逐句流式发送（第一句合成好就发文字+第一句语音，后面的句子边合成边发，前一句在播时就合成下一句）
     if (voiceAfter) {
       s.voiceBusy = true;
       const tv = Date.now();
+      let sentText = false, sentCount = 0;
+      const sendVoiceMsg = async (silk) => {
+        const params = ev.message_type === 'group'
+          ? { group_id: ev.group_id, message: [{ type: 'record', data: { file: silk } }] }
+          : { user_id: ev.user_id, message: [{ type: 'record', data: { file: silk } }] };
+        await sendAction(ws, ev.message_type === 'group' ? 'send_group_msg' : 'send_private_msg', params);
+        sentCount++;
+      };
       try {
-        const v = await voiceMod.buildVoice(answer, log);
-        await reply(ws, ev, answer, isWeather ? 600 : 0);          // 语音就绪后再发文字，紧接着发语音
-        await sendWeatherCard();
-        const list = Array.isArray(v.ja) ? v.ja : [v.ja];
-        for (let i = 0; i < list.length; i++) {
-          const params = ev.message_type === 'group'
-            ? { group_id: ev.group_id, message: [{ type: 'record', data: { file: list[i] } }] }
-            : { user_id: ev.user_id, message: [{ type: 'record', data: { file: list[i] } }] };
-          await sendAction(ws, ev.message_type === 'group' ? 'send_group_msg' : 'send_private_msg', params);
-          if (i < list.length - 1) await new Promise(r => setTimeout(r, 500));
+        const v = await voiceMod.buildVoice(answer, log, 80, async (silk, idx) => {
+          if (idx === 0) {
+            await reply(ws, ev, answer, isWeather ? 600 : 0);
+            sentText = true;
+            await sendWeatherCard();
+          }
+          await sendVoiceMsg(silk);
+        });
+        if (v && v.skipped && !sentText) {
+          await reply(ws, ev, answer, isWeather ? 600 : 0);
+          sentText = true;
+          await sendWeatherCard();
         }
-        log(`语音发送完成：${list.length} 条 / ${((Date.now() - tv) / 1000).toFixed(1)}s`);
+        log(`语音发送完成：${sentCount} 条 / ${((Date.now() - tv) / 1000).toFixed(1)}s`);
       } catch (e) {
         log('语音失败: ' + e.message);
-        await reply(ws, ev, answer, isWeather ? 600 : 0);          // 语音没做出来，至少把文字发出去
+        if (!sentText) await reply(ws, ev, answer, isWeather ? 600 : 0);          // 语音没做出来，至少把文字发出去
         await reply(ws, ev, '……嗓子不太好。');
       } finally {
         s.voiceBusy = false;

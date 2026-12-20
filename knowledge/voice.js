@@ -229,7 +229,8 @@ function shorten(text, maxChars = 60) {
 }
 
 // 主入口：整段读，只出日语语音条，返回 { ja: [silk...], jaText, chunks }
-async function buildVoice(text, log, maxChars = 80) {
+// onChunk(silk, index, total)：每合成一句就回调一次（逐句发送 / 边合成边播），长回复无需等全部合成完
+async function buildVoice(text, log, maxChars = 80, onChunk = null) {
   const t0 = Date.now();
   const clean = sanitizeForTts(stripActions(text));
   if (!clean) throw new Error('语音文本为空');
@@ -265,6 +266,7 @@ async function buildVoice(text, log, maxChars = 80) {
       const res = await tts.synthesize(zc, { textLang: 'zh' });
       zhMs += res.ms || 0;
       zhSilks.push(await wavToSilk(res.audio, 'zh'));
+      if (onChunk) await onChunk(zhSilks[zhSilks.length - 1], zhSilks.length - 1, zhChunks.length);
     }
     if (log) log(`语音生成（中文兜底）：${clean.length} 字 → ${zhChunks.length} 条 / 合成 ${(zhMs / 1000).toFixed(1)}s / 总 ${((Date.now() - t0) / 1000).toFixed(1)}s`);
     return { ja: zhSilks, jaText: clean, chunks: zhChunks, src: clean, fallback: 'zh', model: usedModel };
@@ -281,6 +283,7 @@ async function buildVoice(text, log, maxChars = 80) {
     const res = await tts.synthesize(jc, { textLang: 'ja' });
     ttsMs += res.ms || 0;
     silks.push(await wavToSilk(res.audio, 'ja'));
+    if (onChunk) await onChunk(silks[silks.length - 1], silks.length - 1, jaChunks.length);
   }
 
   if (log) log(`语音生成：${clean.length} 字 → 日文 ${jaChunks.length} 条 / 合成 ${(ttsMs / 1000).toFixed(1)}s / 翻译模型=${usedModel || await pickTransModel()} / 总 ${((Date.now() - t0) / 1000).toFixed(1)}s`);

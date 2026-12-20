@@ -36,6 +36,7 @@ static class Program
 
     static string appDir;
     static string payload;
+    static string voiceZipPath;
     static string modelsZip = "";
     static string manifestPath;
     static string installDir;
@@ -108,7 +109,35 @@ static class Program
     {
         appDir = AppDomain.CurrentDomain.BaseDirectory;
         payload = Path.Combine(appDir, "payload.zip");
+        voiceZipPath = Path.Combine(appDir, "voice.zip");
         manifestPath = Path.Combine(appDir, "installer-manifest.json");
+
+        // 静默更新模式：Installer.exe /update <安装目录>（或 /update /D=<目录>）
+        //   · 只覆盖程序文件（knowledge / plugins / panel / tools / app / desktop-app / node_modules 与根目录脚本），
+        //   · 不动 config.yaml、panel-data、memory、logs、models、素材库、tts 等用户数据
+        string updDir = null; bool updMode = false;
+        string[] cmdArgs = Environment.GetCommandLineArgs();
+        for (int i = 1; i < cmdArgs.Length; i++)
+        {
+            string a = cmdArgs[i];
+            if (a == "/update" || a == "-update" || a == "--update")
+            {
+                updMode = true;
+                if (i + 1 < cmdArgs.Length && !cmdArgs[i + 1].StartsWith("/") && !cmdArgs[i + 1].StartsWith("-")) { updDir = cmdArgs[i + 1]; i++; }
+            }
+            else if (a.StartsWith("/D=")) updDir = a.Substring(3).Trim('"');
+        }
+        if (updMode)
+        {
+            if (string.IsNullOrEmpty(updDir)) updDir = Environment.GetEnvironmentVariable("MUTSUMI_DIR") ?? "";
+            if (string.IsNullOrEmpty(updDir) || !File.Exists(payload))
+            {
+                try { File.AppendAllText(Path.Combine(appDir, "update-error.log"), DateTime.Now + " /update 缺少参数或 payload.zip\r\n", Encoding.UTF8); } catch (Exception) { }
+                Environment.Exit(1); return;
+            }
+            Environment.Exit(RunUpdate(updDir)); return;
+        }
+
         if (!File.Exists(payload))
         {
             MessageBox.Show("找不到 payload.zip，请把它和安装程序放在同一个目录。", "睦子米 安装程序",
@@ -133,6 +162,55 @@ static class Program
         Application.SetCompatibleTextRenderingDefault(false);
         BuildUi();
         Application.Run(f);
+    }
+
+    // ---------------- 静默更新模式 ----------------
+    static bool IsUpdateEntry(string path)
+    {
+        string p = path.Replace('\\', '/');
+        if (p.StartsWith("knowledge/") || p.StartsWith("plugins/") || p.StartsWith("panel/") || p.StartsWith("tools/") ||
+            p.StartsWith("app/") || p.StartsWith("desktop-app/") || p.StartsWith("node_modules/") || p.StartsWith("若叶睦头像/")) return true;
+        if (p.IndexOf('/') >= 0) return false;
+        // 根目录文件：只覆盖程序脚本/文档，跳过用户配置与个人标识
+        string low = p.ToLowerInvariant();
+        if (low == "config.yaml" || low == "backend.txt" || low == "main-qq.txt" || low == "main-name.txt" ||
+            low == "memory-path.txt" || low == "request-policy.json" || low == "安装信息.txt" || low == "package-lock.json") return false;
+        string ext = Path.GetExtension(low);
+        return ext == ".js" || ext == ".ps1" || ext == ".bat" || ext == ".json" || ext == ".md" || ext == ".txt" || ext == ".ico" || ext == ".jpg" || ext == ".yaml";
+    }
+
+    static int RunUpdate(string dir)
+    {
+        StringBuilder sb = new StringBuilder();
+        string logPath = Path.Combine(dir, "logs", "update.log");
+        try { Directory.CreateDirectory(Path.GetDirectoryName(logPath)); } catch (Exception) { }
+        sb.AppendLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  开始更新：" + dir);
+        int n = 0, fail = 0; long bytes = 0;
+        try
+        {
+            using (ZipArchive zip = ZipFile.OpenRead(payload))
+            {
+                foreach (ZipArchiveEntry e in zip.Entries)
+                {
+                    if (string.IsNullOrEmpty(e.Name)) continue;
+                    string path = e.FullName.Replace('\\', '/');
+                    if (!IsUpdateEntry(path)) continue;
+                    string dest = Path.Combine(dir, e.FullName.Replace('/', '\\'));
+                    try
+                    {
+                        string d = Path.GetDirectoryName(dest);
+                        if (!Directory.Exists(d)) Directory.CreateDirectory(d);
+                        e.ExtractToFile(dest, true);
+                        n++; bytes += e.Length;
+                    }
+                    catch (Exception ex) { fail++; sb.AppendLine("FAIL " + path + " : " + ex.Message); }
+                }
+            }
+            sb.AppendLine("完成：写入 " + n + " 个文件 / " + FmtMB(bytes / 1048576.0) + "，失败 " + fail);
+        }
+        catch (Exception ex) { sb.AppendLine("ERROR " + ex.Message); fail++; }
+        try { File.AppendAllText(logPath, sb.ToString(), Encoding.UTF8); } catch (Exception) { }
+        return fail == 0 ? 0 : 2;
     }
 
     // ---------------- 清单 ----------------
@@ -1199,6 +1277,9 @@ static class Program
                     string rootTarget = Path.GetPathRoot(Path.GetFullPath(di.Name));
                     if (string.Equals(Path.GetPathRoot(Path.GetFullPath(payload)), rootTarget, StringComparison.OrdinalIgnoreCase))
                         need += new FileInfo(payload).Length / 1024.0 / 1024.0;
+                    if (CompOn("voice") && File.Exists(voiceZipPath) &&
+                        string.Equals(Path.GetPathRoot(Path.GetFullPath(voiceZipPath)), rootTarget, StringComparison.OrdinalIgnoreCase))
+                        need += new FileInfo(voiceZipPath).Length / 1024.0 / 1024.0;
                     if (!string.IsNullOrEmpty(modelsZip) && File.Exists(modelsZip) &&
                         string.Equals(Path.GetPathRoot(Path.GetFullPath(modelsZip)), rootTarget, StringComparison.OrdinalIgnoreCase))
                         need += new FileInfo(modelsZip).Length / 1024.0 / 1024.0;
@@ -1325,6 +1406,37 @@ static class Program
                     if (i % 10 == 0 || i == total) Status("解压 " + i + " / " + total + "（已写入 " + FmtMB(bytes / 1024.0 / 1024.0) + "）", 5 + (int)(i * 72.0 / total));
                 }
                 Log("解压完成：写入 " + done + " 个文件 / " + FmtMB(bytes / 1024.0 / 1024.0) + "，按选择跳过 " + skipped + " 个。");
+            }
+
+            // ---- 语音包（单独的 voice.zip，可选）----
+            if (CompOn("voice"))
+            {
+                if (File.Exists(voiceZipPath))
+                {
+                    try
+                    {
+                        using (ZipArchive vz = ZipFile.OpenRead(voiceZipPath))
+                        {
+                            int vt = vz.Entries.Count, vi = 0, vdone = 0; long vbytes = 0;
+                            foreach (ZipArchiveEntry e in vz.Entries)
+                            {
+                                vi++;
+                                if (string.IsNullOrEmpty(e.Name)) continue;
+                                string vp = e.FullName.Replace('\\', '/');
+                                if (!(vp.StartsWith("tts/") || vp.StartsWith("asr/"))) continue;
+                                string vdest = Path.Combine(installDir, e.FullName.Replace('/', '\\'));
+                                string vdir = Path.GetDirectoryName(vdest);
+                                if (!Directory.Exists(vdir)) Directory.CreateDirectory(vdir);
+                                e.ExtractToFile(vdest, true);
+                                vbytes += e.Length; vdone++;
+                                if (vi % 10 == 0 || vi == vt) Status("解压语音包 " + vi + " / " + vt + "（已写入 " + FmtMB(vbytes / 1024.0 / 1024.0) + "）", 75 + (int)(vi * 8.0 / Math.Max(1, vt)));
+                            }
+                            Log("语音包解压完成：写入 " + vdone + " 个文件 / " + FmtMB(vbytes / 1024.0 / 1024.0));
+                        }
+                    }
+                    catch (Exception vex) { Log("⚠ 语音包解压失败：" + vex.Message); }
+                }
+                else Log("⚠ 没找到 voice.zip：语音包（TTS/ASR）本次跳过，可稍后补装");
             }
 
             // ---- 模型包（与安装程序分开的 models.zip）----

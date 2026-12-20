@@ -62,9 +62,13 @@ function spawnNode(script, env) {
 }
 
 function spawnHidden(exe, args, env) {
+  // 清掉外部 shell 可能带来的 PYTHONUTF8：部分 .pth 文件不是 UTF-8，带上它会让 python 启动直接崩
+  const base = Object.assign({}, process.env);
+  delete base.PYTHONUTF8;
+  delete base.PYTHONIOENCODING;
   const p = spawn(exe, args, {
     cwd: ROOT, detached: true, stdio: 'ignore', windowsHide: true,
-    env: Object.assign({}, process.env, env || {}),
+    env: Object.assign(base, env || {}),
   });
   p.unref();
   return p.pid;
@@ -90,6 +94,7 @@ const services = [
     name: 'TTS 语音合成',
     port: 9880,
     match: 'api_v2.py',
+    cooldownMs: 150000,   // 首次加载 torch+权重 40~120 秒，期间端口未开是正常的
     start() {
       if (!fs.existsSync(TTS_PY)) return '缺少 tts 运行时';
       return 'pid ' + spawnHidden(TTS_PY, ['api_v2.py', '-a', '127.0.0.1', '-p', '9880', '-c', 'GPT_SoVITS/configs/tts_infer.yaml'],
@@ -100,6 +105,7 @@ const services = [
     name: 'ASR 语音转文字',
     port: 9881,
     match: 'asr-serve.py',
+    cooldownMs: 90000,
     start() {
       if (!fs.existsSync(TTS_PY)) return '缺少 tts 运行时';
       return 'pid ' + spawnHidden(TTS_PY, [path.join(ROOT, 'tools', 'asr-serve.py'), '9881'],
@@ -128,7 +134,8 @@ async function checkLoop() {
     const up = await isUp(sv.port);
     if (up) continue;
     const now = Date.now();
-    if (lastStart[sv.name] && now - lastStart[sv.name] < 45000) continue;   // 刚拉过，等它起来
+    const cooldown = sv.cooldownMs || 45000;
+    if (lastStart[sv.name] && now - lastStart[sv.name] < cooldown) continue;   // 刚拉过，等它起来
     // 进程已经在跑（只是还没绑上端口）就别再拉一个
     const alive = pidsFor(sv.match);
     if (alive.length) {

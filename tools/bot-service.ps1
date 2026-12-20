@@ -8,6 +8,8 @@ $root = Split-Path -Parent $PSScriptRoot
 # 信任安全软件的中间人根证书（存在时才设），否则云端 API 会报证书错误
 $caFile = Join-Path $root 'panel-data\extra-ca.pem'
 if ((Test-Path $caFile) -and -not $env:NODE_EXTRA_CA_CERTS) { $env:NODE_EXTRA_CA_CERTS = $caFile }
+# 清掉外部 shell 可能带来的 PYTHONUTF8：部分 .pth 文件不是 UTF-8，带上它 TTS/ASR 的 python 启动会直接崩
+Remove-Item Env:PYTHONUTF8 -ErrorAction SilentlyContinue
 $napcatNode = Join-Path $root 'NapCat\node.exe'
 $node = if (Test-Path $napcatNode) { $napcatNode } else { 'node.exe' }
 # 没装 Node 的机器也要能起网关：优先用安装包自带的 NapCat\node.exe

@@ -72,10 +72,12 @@ GitHub 单附件限制 2 GB，所以大文件分段存放：
 
 ### 方式一：安装包（推荐）
 
-1. 准备 `睦子米安装程序.exe` 与 `payload.zip`，放在同一目录
-2. 双击安装程序 → 选安装目录 → 勾选要装的模型（会显示用途、磁盘与显存需求）→ 选世界观 → 安装
-3. 安装器会写 `OLLAMA_MODELS` 指向安装目录下的 `models`，并创建桌面快捷方式
-4. 启动 Ollama、双击桌面「睦子米」，在控制台「QQ 连接」里扫码登录 NapCat
+- **在线小安装器**：下载 Release `installer-v2.3.0` 里的 `mutsumi-online-installer.exe`（约 240KB），双击后自动查最新安装包、镜像测速择优、分卷下载 + SHA256 校验，再拉起完整安装向导（可选同时下载本地模型包）。
+- **完整向导 + 本地包**：把 `installer-full.exe`、`payload.zip`（或 `payload.zip.part001…` 全部拼接）、`installer-manifest.json`、`payload.sha256` 放同一目录，`models.zip`（可选）放同目录或旁边的「本地模型」。
+
+向导流程：选安装目录 → 填称呼 → 选默认天气地区 → 选组件（核心 / 素材 / 音乐 / 语音 / 桌宠）→ 选模型 → 选世界观 → 安装。安装器会写 `OLLAMA_MODELS`，创建桌面快捷方式（指向原生桌面端），可选开机自启。
+
+安装完成后双击桌面「睦子米」：**MyGo 原生桌面端**（`desktop-app\睦子米.exe`，Go + MyGo，无 WebView），可启停机器人、扫码登录、管理记忆/知识/插件/模型/设置、TTS 试听与模型切换，并内置自动更新（`desktop-v*` Release）。旧的 WebView2 控制台壳（`app\睦子米.exe`）保留作备用。
 
 > 模型体积很大（14B 约 8.4 GB/个），安装包不含模型时可用「复用已有数据目录」链接到已有模型目录。
 
@@ -117,7 +119,9 @@ NapCat 的 OneBot WebSocket 指向 `ws://127.0.0.1:6700/onebot`，token 与 `con
 knowledge-gateway.js      网关主程序（对话 / 插件 / 提醒 / 内部接口）
 memory-logger.js          记忆记录器（主号私聊存档）
 knowledge/                提示词与知识库（core.md、bands/、web.js、panel.js…）
-plugins/                  插件：image-send / music-send
+plugins/                  插件：image-send / music-send / image-gen / music-cover（RVC 翻唱）
+desktop-app/              MyGo 原生桌面端（Go + MyGo，独立窗口程序，内置自动更新）
+mobile-apk/               手机端（MyGo Android App，内置自动更新）
 panel/                    控制台前端（原生 JS，无框架）
 tools/                    启动器、面板宿主、ASR、看门狗、抓图等脚本
 app/_build/               控制台窗口程序与安装器的 C# 源码
@@ -134,7 +138,7 @@ config.example.yaml       配置模板（复制为 config.yaml）
 
 ## 已知限制
 
-- Windows 专用（依赖 PowerShell 脚本、WebView2）
+- Windows 专用（依赖 PowerShell 脚本）；界面请用 MyGo 原生桌面端（旧 WebView2 壳仅作备用）
 - 本地模型需要 NVIDIA 显卡（14B 约 9.8 GB 显存）；没有显卡就用 API 模式
 - 联网搜图依赖第三方接口，图源被反爬时会自动切换（百度 → 必应）
 - 安装目录请用真实路径，**不要**做成符号链接/目录链接（Ollama 读不到）

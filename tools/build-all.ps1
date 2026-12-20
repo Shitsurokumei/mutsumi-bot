@@ -36,6 +36,11 @@ if (-not $SkipPayload -and -not $OnlyInstaller) {
   $h = (Get-FileHash (Join-Path $inst 'payload.zip') -Algorithm SHA256).Hash
   [IO.File]::WriteAllText((Join-Path $inst 'payload.sha256'), ("$h  payload.zip`r`n"), (New-Object Text.UTF8Encoding($false)))
   Write-Output ("payload SHA256: " + $h)
+  if (Test-Path (Join-Path $inst 'voice.zip')) {
+    $hv = (Get-FileHash (Join-Path $inst 'voice.zip') -Algorithm SHA256).Hash
+    [IO.File]::WriteAllText((Join-Path $inst 'voice.sha256'), ("$hv  voice.zip`r`n"), (New-Object Text.UTF8Encoding($false)))
+    Write-Output ("voice SHA256: " + $hv)
+  }
 }
 if (-not $SkipModels -and -not $OnlyInstaller) {
   Step '4/4 打包 models.zip（本地模型，约 28 GB）'

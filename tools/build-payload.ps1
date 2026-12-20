@@ -18,6 +18,7 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $src   = 'M:\睦子米'
 $base  = Join-Path $src 'models'
 $zipPath = Join-Path $OutDir 'payload.zip'
+$voiceZipPath = Join-Path $OutDir 'voice.zip'
 $manPath = Join-Path $OutDir 'installer-manifest.json'
 $version = '2.3.0'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -55,9 +56,13 @@ $script:entryComp = @{}   # 条目 → 组件
 $script:entrySize = @{}   # 条目 → 字节数（去重后只记一次）
 
 $zip = $null
+$zipVoice = $null
 if (-not $ManifestOnly -and -not $DryRun) {
   if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
+  if (Test-Path $voiceZipPath) { Remove-Item $voiceZipPath -Force }
   $zip = [IO.Compression.ZipFile]::Open($zipPath, 'Create')
+  # 语音包（TTS/ASR，~15 GB）单独成 voice.zip：在线安装器可单独勾选下载，不想要语音的用户省 15 GB
+  $zipVoice = [IO.Compression.ZipFile]::Open($voiceZipPath, 'Create')
 }
 
 function SkipFile($f) {
@@ -75,8 +80,9 @@ function AddFile($path, $entry, $component) {
   $script:entryComp[$entry] = $component
   $script:entrySize[$entry] = $fi.Length
   if (-not $zip) { $script:seenEntry.Add($entry) | Out-Null; $script:added++; return }
+  $targetZip = if ($component -eq 'voice' -and $zipVoice) { $zipVoice } else { $zip }
   try {
-    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $path, $entry, [IO.Compression.CompressionLevel]::Fastest)
+    [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($targetZip, $path, $entry, [IO.Compression.CompressionLevel]::Fastest)
     [void]$script:seenEntry.Add($entry)
     $script:added++
   } catch { Write-Warning ("打包失败 {0}: {1}" -f $entry, $_.Exception.Message) }
@@ -326,7 +332,12 @@ $compOut | Format-Table id,label,fileCount,sizeMB,defaultOn -AutoSize | Out-Stri
 if ($zip) {
   $zip.Dispose()
   $mb = [math]::Round((Get-Item $zipPath).Length / 1MB, 1)
-  Write-Output ("载荷完成：{0} MB，条目 {1}" -f $mb, $script:added)
+  Write-Output ("载荷完成：payload.zip {0} MB，条目 {1}" -f $mb, $script:added)
+}
+if ($zipVoice) {
+  $zipVoice.Dispose()
+  $vmb = [math]::Round((Get-Item $voiceZipPath).Length / 1MB, 1)
+  Write-Output ("语音包完成：voice.zip {0} MB" -f $vmb)
 }
 
 # 调试：导出条目清单（MUTSUMI_DUMP=路径），排查体积异常时用

@@ -16,6 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
+const crypto = require('crypto');
 
 const ROOT = path.join(__dirname, '..');
 const REFS_PATH = path.join(__dirname, 'tts-refs.json');
@@ -27,6 +28,34 @@ const TTS_URL = process.env.TTS_URL || 'http://127.0.0.1:9880';
 const TIMEOUT_MS = Number(process.env.TTS_TIMEOUT_MS || 90000);
 const RETRIES = Number(process.env.TTS_RETRIES || 2);
 const MAX_CHARS = Number(process.env.TTS_MAX_CHARS || 120);
+
+// ---- 句子级合成缓存（磁盘）：相同模型/情绪/语言/文本直接复用，重试与重复台词不重复合成 ----
+const CACHE_DIR = process.env.TTS_CACHE_DIR || path.join(ROOT, 'tmp', 'tts-cache');
+const CACHE_TTL_MS = 7 * 24 * 3600 * 1000;
+const CACHE_MAX_FILES = 600;
+function cacheKey(modelId, emotion, textLang, text) {
+  return crypto.createHash('sha1').update([modelId, emotion, textLang, text].join('\u0001')).digest('hex');
+}
+function cacheGet(key) {
+  try {
+    const f = path.join(CACHE_DIR, key + '.wav');
+    const st = fs.statSync(f);
+    if (Date.now() - st.mtimeMs > CACHE_TTL_MS) { try { fs.unlinkSync(f); } catch (e) {} return null; }
+    return fs.readFileSync(f);
+  } catch (e) { return null; }
+}
+function cachePut(key, buf) {
+  try {
+    fs.mkdirSync(CACHE_DIR, { recursive: true });
+    fs.writeFileSync(path.join(CACHE_DIR, key + '.wav'), buf);
+    const files = fs.readdirSync(CACHE_DIR).filter(x => x.endsWith('.wav'));
+    if (files.length > CACHE_MAX_FILES) {
+      const list = files.map(x => { try { return { x, t: fs.statSync(path.join(CACHE_DIR, x)).mtimeMs }; } catch (e) { return { x, t: 0 }; } });
+      list.sort((a, b) => a.t - b.t);
+      for (const it of list.slice(0, files.length - CACHE_MAX_FILES)) { try { fs.unlinkSync(path.join(CACHE_DIR, it.x)); } catch (e) {} }
+    }
+  } catch (e) {}
+}
 
 function loadRefs(modelId) {
   const p = modelId === 'rana' ? REFS_RANA_PATH : REFS_PATH;
@@ -181,6 +210,12 @@ async function synthesize(text, options = {}) {
 
   let textLang = isRana ? 'all_ja' : (options.textLang || 'zh');
   let promptLang = isRana ? 'all_ja' : (ref.lang || 'zh');
+  // 句子级缓存命中：直接返回（ms=0，cached=true）
+  const fullKey = cacheKey(modelId, emotion, textLang, clean);
+  const hit = cacheGet(fullKey);
+  if (hit && !options.noCache) {
+    return { audio: hit, ms: 0, emotion, text: clean, lang: textLang, attempt: 0, model: modelId, cached: true };
+  }
   const baseBody = {
     text_lang: textLang,
     ref_audio_path: resolveRefAudio(ref.audio),
@@ -207,22 +242,29 @@ async function synthesize(text, options = {}) {
     throw lastErr || new Error('合成失败');
   }
 
-  // 乐奈模型：纯日语；多句时逐句合成再拼接（避免长文单次合成不稳/断点）
+  // 乐奈模型：纯日语；多句时逐句合成再拼接（每句单独缓存，失败重试时可复用已完成句子）
   if (isRana) {
     const parts = splitJaSentences(clean);
     const bufs = []; let totalMs = 0, lastAttempt = 0;
     for (const part of parts) {
+      const pk = cacheKey(modelId, emotion, textLang, part);
+      const ph = options.noCache ? null : cacheGet(pk);
+      if (ph) { bufs.push(ph); continue; }
       const body = Object.assign({}, baseBody, { text: part });
       const r = await callOnce(body);
+      cachePut(pk, r.buf);
       bufs.push(r.buf); totalMs += r.ms; lastAttempt = r.attempt;
     }
+    const audio = concatWav(bufs, 0.10);
+    if (!options.noCache) cachePut(fullKey, audio);
     return {
-      audio: concatWav(bufs, 0.10), ms: totalMs, emotion, text: clean,
+      audio, ms: totalMs, emotion, text: clean,
       lang: textLang, attempt: lastAttempt, model: modelId, parts: parts.length,
     };
   }
 
   const r = await callOnce(Object.assign({}, baseBody, { text: clean }));
+  if (!options.noCache) cachePut(fullKey, r.buf);
   return { audio: r.buf, ms: r.ms, emotion, text: clean, lang: textLang, attempt: r.attempt, model: modelId };
 }
 

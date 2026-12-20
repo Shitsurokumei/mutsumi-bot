@@ -62,6 +62,15 @@ type snap struct {
 //go:embed assets/bg-src.jpg
 var bgJPG []byte
 
+// 应用图标（系统托盘用）
+//
+//go:embed resources/icon.png
+var iconPNG []byte
+
+const appVersion = "1.0.1"
+
+var appTray *mygo.Tray
+
 func loadBackground() *ui.Bitmap {
 	b, err := ui.DecodeBitmap(bgJPG)
 	if err != nil {
@@ -275,6 +284,20 @@ func (a *app) settingsPage() {
 				ui.TextInput(a.pwdOld).Password(true).Placeholder("原口令").Label("原口令")
 				ui.TextInput(a.pwdNew).Password(true).Placeholder("新口令（至少 6 位）").Label("新口令")
 				ui.Button("修改口令").OnClick(func() { a.changePassword() })
+			})
+			ui.Box().Style(cardStyle).Children(func() {
+				ui.Text("应用更新").Style(h2Style)
+				ui.Text("当前版本 " + appVersion + "（桌面版，自动检查 GitHub 更新）").Style(muted)
+				ui.Text(func() string {
+					if v := updater.AvailableVersion(); v != "" {
+						return "发现新版本 " + v + "，点击「检查更新」安装"
+					}
+					if t := updater.LastCheck(); !t.IsZero() {
+						return "上次检查：" + t.Format("2006-01-02 15:04") + "，当前已是最新"
+					}
+					return "尚未检查更新"
+				}).Style(muted)
+				ui.PrimaryButton("检查更新").OnClick(func() { updater.CheckForUpdates() })
 			})
 		})
 	})
@@ -889,7 +912,7 @@ func main() {
 		a.canNet = true
 		a.loadPrefs()
 		a.ensurePanelHost()
-		mygo.NewWindow(mygo.WindowOptions{
+		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:     "睦子米",
 			Width:     1080,
 			Height:    760,
@@ -898,6 +921,28 @@ func main() {
 			StateKey:  "main",
 			Content:   ui.View(a.view),
 		})
+		// 应用菜单：关于 / 检查更新… / 退出
+		mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
+			{Label: "睦子米", Submenu: []*mygo.MenuItem{
+				{Role: mygo.RoleAbout},
+				updater.MenuItem(),
+				{Label: "退出", Click: func(item *mygo.MenuItem, w *mygo.Window) { mygo.App.Quit() }},
+			}},
+		}))
+		// 系统托盘：点 × 关窗口后仍可在这里重新打开 / 检查更新 / 退出
+		tray, terr := mygo.NewTray(mygo.TrayOptions{
+			ID:      "main",
+			Icon:    iconPNG,
+			ToolTip: "睦子米",
+			Menu: mygo.NewMenu([]*mygo.MenuItem{
+				{Label: "显示睦子米", Click: func(item *mygo.MenuItem, w *mygo.Window) { win.Show(); win.Focus() }},
+				updater.MenuItem(),
+				{Label: "退出", Click: func(item *mygo.MenuItem, w *mygo.Window) { mygo.App.Quit() }},
+			}),
+		})
+		if terr == nil {
+			appTray = tray
+		}
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
