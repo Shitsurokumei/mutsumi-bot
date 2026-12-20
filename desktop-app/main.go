@@ -1,4 +1,4 @@
-// 睦子米 电脑端 —— MyGo 原生 UI 客户端（不是网页嵌壳，不依赖浏览器）。
+﻿// 睦子米 电脑端 —— MyGo 原生 UI 客户端（不是网页嵌壳，不依赖浏览器）。
 //
 // 启动后连接本机睦子米控制台（127.0.0.1:6702），用原生界面看状态、启停机器人、
 // QQ 登录二维码、TTS 试听/模型切换、记忆/插件/设置等。
@@ -6,6 +6,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/cookiejar"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -67,9 +69,107 @@ var bgJPG []byte
 //go:embed resources/icon.png
 var iconPNG []byte
 
-const appVersion = "1.0.1"
+const appVersion = "1.0.4"
 
 var appTray *mygo.Tray
+
+// ghFallbackTransport 给自动更新加镜像回退：本机直连 github.com / release-assets 常超时，
+// 直连失败时改走 gh-proxy.com / ghproxy.net 拉取同一 URL，让更新检查与下载能跑通。
+type ghFallbackTransport struct {
+	base *http.Transport
+}
+
+var ghUpdateMirrors = []string{"https://gh-proxy.com/", "https://ghproxy.net/", "https://ghfast.top/"}
+
+func newGHFallbackTransport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.ResponseHeaderTimeout = 15 * time.Second
+	return t
+}
+
+// cancelOnClose 在响应体关闭时释放该次请求的 context 超时。
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (c *cancelOnClose) Close() error { c.cancel(); return c.ReadCloser.Close() }
+
+func isMirrorHost(host string) bool {
+	for _, m := range ghUpdateMirrors {
+		if u, err := url.Parse(m); err == nil && u.Hostname() == host {
+			return true
+		}
+	}
+	return host == "ghfast.top" || host == "mirror.ghproxy.com"
+}
+
+func (t *ghFallbackTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	host := strings.ToLower(req.URL.Hostname())
+	if isMirrorHost(host) || (host != "github.com" && host != "release-assets.githubusercontent.com" && host != "objects.githubusercontent.com") {
+		return t.base.RoundTrip(req)
+	}
+	// 1) 直连，自己手动跟随最多 3 次重定向；响应头超时由 Transport.ResponseHeaderTimeout 控制，
+	//    响应体不设总超时（大文件下载慢是正常的，停滞由 mygo 自己的 stall 超时管）
+	var directErr error
+	cur := req.Clone(req.Context())
+	for hop := 0; hop < 4; hop++ {
+		r2 := cur.Clone(req.Context())
+		resp, err := t.base.RoundTrip(r2)
+		if err != nil {
+			directErr = err
+			break
+		}
+		if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+			loc := resp.Header.Get("Location")
+			resp.Body.Close()
+			nu, perr := cur.URL.Parse(loc)
+			if loc == "" || perr != nil {
+				directErr = fmt.Errorf("bad redirect")
+				break
+			}
+			cur = req.Clone(req.Context())
+			cur.URL = nu
+			cur.Host = nu.Host
+			continue
+		}
+		if resp.StatusCode >= 500 {
+			resp.Body.Close()
+			directErr = fmt.Errorf("HTTP %d", resp.StatusCode)
+			break
+		}
+		return resp, nil
+	}
+	// 2) 直连失败：只对原始 github.com URL 走镜像（release-assets 的签名地址无法镜像）
+	if strings.ToLower(req.URL.Hostname()) != "github.com" {
+		return nil, directErr
+	}
+	for _, pre := range ghUpdateMirrors {
+		u, err := url.Parse(pre + req.URL.String())
+		if err != nil {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(req.Context(), 5*time.Minute)
+		mreq := req.Clone(ctx)
+		mreq.URL = u
+		mreq.Host = u.Host
+		resp, err := t.base.RoundTrip(mreq)
+		if err != nil {
+			cancel()
+			continue
+		}
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			resp.Body = &cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
+			return resp, nil
+		}
+		resp.Body.Close()
+		cancel()
+	}
+	if directErr == nil {
+		directErr = fmt.Errorf("all update mirrors failed")
+	}
+	return nil, directErr
+}
 
 func loadBackground() *ui.Bitmap {
 	b, err := ui.DecodeBitmap(bgJPG)
@@ -906,7 +1006,9 @@ func postJSON(cl *http.Client, u string, body any, out any) error {
 }
 
 func main() {
-	mygo.Use(updater.Plugin)
+	mygo.Use(updater.New(updater.Options{Language: "zh-Hans"}))
+	// 自动更新请求（清单/安装包）走带镜像回退的 HTTP 客户端
+	mygo.Updater.SetHTTPClient(&http.Client{Transport: &ghFallbackTransport{base: newGHFallbackTransport()}})
 	a := newApp()
 	mygo.App.WhenReady(func() {
 		a.canNet = true
@@ -958,9 +1060,12 @@ func localPanelPassword() string {
 		if b, err := os.ReadFile(p); err == nil {
 			for _, line := range strings.Split(string(b), "\n") {
 				line = strings.TrimSpace(line)
+				// 口令文件行格式："面板口令：xxxx"（兼容旧格式 "口令：xxxx"）→ 取「口令：」后面的内容
 				for _, sep := range []string{"口令：", "口令:"} {
-					if strings.HasPrefix(line, sep) {
-						return strings.TrimSpace(strings.TrimPrefix(line, sep))
+					if idx := strings.Index(line, sep); idx >= 0 {
+						if v := strings.TrimSpace(line[idx+len(sep):]); v != "" {
+							return v
+						}
 					}
 				}
 			}
