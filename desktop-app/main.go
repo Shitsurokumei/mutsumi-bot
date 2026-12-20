@@ -87,7 +87,7 @@ func decodeBG(b []byte) *ui.Bitmap {
 //go:embed resources/icon.png
 var iconPNG []byte
 
-const appVersion = "1.0.8"
+const appVersion = "1.0.9"
 
 var appTray *mygo.Tray
 
@@ -1200,14 +1200,7 @@ func main() {
 				_, _ = pg.Eval(autoLoginJS(localPanelPassword()))
 			})
 		}
-		// 应用菜单：关于 / 检查更新… / 退出
-		mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
-			{Label: "睦子米", Submenu: []*mygo.MenuItem{
-				{Role: mygo.RoleAbout},
-				updater.MenuItem(),
-				{Label: "退出", Click: func(item *mygo.MenuItem, w *mygo.Window) { mygo.App.Quit() }},
-			}},
-		}))
+		// 不再设置窗口内置菜单栏（Windows 上会在标题栏下方多出一条白条）；菜单统一放进系统托盘
 		// 系统托盘：显示窗口 / 检查更新 / 退出
 		tray, terr := mygo.NewTray(mygo.TrayOptions{
 			ID:      "main",
