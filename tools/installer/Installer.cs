@@ -1038,7 +1038,7 @@ static class Program
     {
         Panel p = NewPage();
         p.Controls.Add(Lbl("安装完成", 0, 4, 400, 16F, true, Color.FromArgb(22, 163, 74)));
-        p.Controls.Add(Lbl("睦子米已经装好了，可以从桌面快捷方式启动控制台。", 0, 46, 740, 9.5F, false, Ink));
+        p.Controls.Add(Lbl("睦子米已经装好了，可以从桌面快捷方式启动睦子米（原生桌面端）。", 0, 46, 740, 9.5F, false, Ink));
         p.Controls.Add(Lbl("第一次打开控制台需要输入口令（见安装目录 panel-data\\panel-password.txt）。", 0, 74, 740, 9F, false, Sub));
         p.Controls.Add(Lbl("NapCat 首次登录要在控制台「QQ 连接」页扫码。", 0, 98, 740, 9F, false, Sub));
         p.Controls.Add(Lbl("如果装了本地模型，需要重启 Ollama 才会看到它们（安装器已写 OLLAMA_MODELS）。", 0, 122, 740, 9F, false, Sub));
@@ -1062,7 +1062,7 @@ static class Program
         openDir.Click += delegate { try { Process.Start("explorer.exe", installDir); } catch (Exception) { } };
         Button openPanel = MakeBtn(p, "打开控制台", 140, 360, false);
         openPanel.Width = 120;
-        openPanel.Click += delegate { try { Process.Start(Path.Combine(installDir, "app", "睦子米.exe")); } catch (Exception) { } };
+        openPanel.Click += delegate { try { Process.Start(LauncherExe(installDir)); } catch (Exception) { } };
 
         chkLaunch = new CheckBox();
         chkLaunch.Text = "立即打开控制台";
@@ -1225,7 +1225,7 @@ static class Program
         {
             if (chkLaunch != null && chkLaunch.Checked)
             {
-                string exe = Path.Combine(installDir, "app", "睦子米.exe");
+                string exe = LauncherExe(installDir);
                 try { if (File.Exists(exe)) Process.Start(exe); } catch (Exception) { }
             }
             f.Close();
@@ -1407,7 +1407,7 @@ static class Program
             {
                 try
                 {
-                    string exe = Path.Combine(installDir, "app", "睦子米.exe");
+                    string exe = LauncherExe(installDir);
                     string lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "睦子米.lnk");
                     MakeShortcut(lnk, exe, Path.Combine(installDir, "睦.ico"));
                     Log("桌面快捷方式已创建。");
@@ -1419,7 +1419,7 @@ static class Program
             {
                 try
                 {
-                    string exe = Path.Combine(installDir, "app", "睦子米.exe");
+                    string exe = LauncherExe(installDir);
                     using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))
                     {
                         if (k != null) k.SetValue("MutsumiPanel", "\"" + exe + "\"");
@@ -1548,6 +1548,14 @@ static class Program
             p.StandardError.ReadToEnd();
             p.WaitForExit(10000);
         }
+    }
+
+    // 启动目标：优先 MyGo 原生桌面端（desktop-app\睦子米.exe），没有则退回旧的 WebView2 壳（app\睦子米.exe）
+    static string LauncherExe(string dir)
+    {
+        string p = Path.Combine(dir, "desktop-app", "睦子米.exe");
+        if (File.Exists(p)) return p;
+        return Path.Combine(dir, "app", "睦子米.exe");
     }
 
     static void MakeShortcut(string lnkPath, string target, string icon)

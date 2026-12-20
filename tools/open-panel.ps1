@@ -64,6 +64,8 @@ if (Test-Path $pf) {
 $url = "http://127.0.0.1:$port/"
 
 # ---------- 4) 独立窗口 ----------
+# 优先用 MyGo 原生桌面端（真正的应用程序）；没装才退回 Edge --app 网页壳
+$deskApp = Join-Path $root 'desktop-app\睦子米.exe'
 $edge = @(
   (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'),
   (Join-Path $env:ProgramFiles 'Microsoft\Edge\Application\msedge.exe')
@@ -71,9 +73,17 @@ $edge = @(
 
 if ($DryRun) {
   Say "面板: $url"
+  Say "桌面端: $(if (Test-Path $deskApp) { $deskApp } else { '未找到，将用 Edge 独立窗口' })"
   Say "Edge: $(if ($edge) { $edge } else { '未安装，会退回默认浏览器' })"
   Say "配置目录: $profile"
   Say '(DryRun) 未真正打开窗口。'
+  exit 0
+}
+
+if (Test-Path $deskApp) {
+  Say "正在打开原生桌面端：$deskApp"
+  Start-Process -FilePath $deskApp | Out-Null
+  Say '完成。'
   exit 0
 }
 

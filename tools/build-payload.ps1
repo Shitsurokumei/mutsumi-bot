@@ -117,6 +117,15 @@ Get-ChildItem $src -File | Where-Object {
   $_.Name -ne 'config.yaml'      # 绝对不能把带 API Key 的真配置打进包
 } | ForEach-Object { AddFile $_.FullName $_.Name 'core' }
 
+# ---------------- 1.5) core：MyGo 原生桌面端（真正的应用程序，非 WebView 壳） ----------------
+# 构建：cd desktop-app; go tool mygo build -platform windows/amd64  -> build\windows-amd64\睦子米.exe
+$deskExe = Join-Path $src 'desktop-app\build\windows-amd64\睦子米.exe'
+if (Test-Path $deskExe) {
+  AddFile $deskExe 'desktop-app/睦子米.exe' 'core'
+} else {
+  Write-Warning '⚠ 缺少原生桌面端 exe（desktop-app\build\windows-amd64\睦子米.exe），装出来的只能退回网页控制台'
+}
+
 # ---------------- 2) core：NapCat（QQ 本体，必须） ----------------
 $nc = Join-Path $src 'NapCat'
 if (-not (Test-Path $nc)) {
