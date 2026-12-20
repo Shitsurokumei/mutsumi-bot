@@ -80,4 +80,14 @@ private class AndroidQQ : QQ {
             false
         }
     }
+
+    override fun openURL(url: String) {
+        val ctx = Native.context
+        try {
+            val i = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(i)
+        } catch (e: Exception) {
+            throw IllegalStateException("打不开浏览器：" + e.message)
+        }
+    }
 }

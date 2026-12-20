@@ -853,6 +853,36 @@ function buildDiagReport(doc, d) {
   return lines.join('\n');
 }
 
+async function loadTtsModel() {
+  try {
+    const j = await fetch('/api/tts/model').then(r => r.json());
+    if (!j.ok) return;
+    const d = j.data || {};
+    const sel = $('#ttsModel');
+    if (sel && d.current) sel.value = d.current;
+    if ($('#ttsModelMsg')) $('#ttsModelMsg').textContent = d.msg || '';
+  } catch (e) { }
+}
+
+async function ttsModelApply() {
+  const model = ($('#ttsModel') && $('#ttsModel').value) || 'mutsumi';
+  const msg = $('#ttsModelMsg');
+  if (msg) msg.textContent = '正在切换模型（加载权重，约 5~15 秒）…';
+  try {
+    const j = await fetch('/api/tts/model', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model }),
+    }).then(r => r.json());
+    if (!j.ok) throw new Error(j.error || '切换失败');
+    const d = j.data || {};
+    if (msg) msg.textContent = d.msg || ('已切换到 ' + (d.name || model));
+    toast('语音模型：' + (d.name || model), 'ok');
+    loadAudit();
+  } catch (e) {
+    if (msg) msg.textContent = '切换失败：' + e.message;
+    toast('切换失败：' + e.message);
+  }
+}
+
 async function ttsPlay() {
   const text = $('#ttsText').value.trim();
   if (!text) { toast('先写一句要合成的话'); return; }
@@ -866,7 +896,7 @@ async function ttsPlay() {
     a.src = '/api/tts/audio?t=' + Date.now();
     a.classList.remove('hidden');
     a.play().catch(() => {});
-    $('#ttsMsg').textContent = '已合成 ' + j.data.kb + ' KB';
+    $('#ttsMsg').textContent = '已合成 ' + j.data.kb + ' KB' + (j.data.modelName ? '（' + j.data.modelName + '）' : '');
     loadAudit();
   } catch (e) { $('#ttsMsg').textContent = '合成失败：' + e.message; }
 }
@@ -1535,8 +1565,38 @@ function wxLabel() {
   return out.join('');
 }
 
-async function loadWeatherPage() {
+async function loadWeatherDefaultToState(applySelection) {
   try {
+    const j = await fetch('/api/weather/default').then(r => r.json());
+    if (!j || !j.ok) return null;
+    const r = j.region || {};
+    const label = r.label || j.label || '';
+    const cur = $('#wxCurrent');
+    if (cur) {
+      if (!label) {
+        cur.textContent = '未设置';
+      } else {
+        const parts = [];
+        const cn = r.country === '日本' || r.country === 'jp' ? '日本' : r.country;
+        if (cn) parts.push(cn);
+        if (r.top) parts.push(r.top);
+        if (r.second && r.second !== r.top && r.second !== r.third) parts.push(r.second);
+        cur.textContent = label + (parts.length ? '（' + parts.join(' / ') + '）' : '') + (j.source === 'config' ? ' · 来自 config.yaml weather_city' : '');
+      }
+    }
+    if (applySelection && label && r.top) {
+      const isJp = r.country === '日本' || r.country === 'jp';
+      wxState.country = isJp ? 'jp' : 'cn';
+      wxState.top = r.top || ''; wxState.second = r.second || ''; wxState.third = r.third || '';
+      if ($('#wxCountry')) $('#wxCountry').value = wxState.country;
+    }
+    return j;
+  } catch (e) { return null; }
+}
+
+async function loadWeatherPage(useDefault) {
+  try {
+    if (useDefault !== false) await loadWeatherDefaultToState(true);
     const c = ($('#wxCountry') && $('#wxCountry').value) || 'cn';
     wxState.country = c;
     $('#wxMsg').textContent = '加载中…';
@@ -1574,7 +1634,7 @@ function initWeather() {
   $('#wxCountry').addEventListener('change', () => {
     wxState.country = $('#wxCountry').value;
     wxState.top = ''; wxState.second = ''; wxState.third = '';
-    loadWeatherPage();
+    loadWeatherPage(false);
   });
   $('#wxTop').addEventListener('change', () => {
     wxState.top = $('#wxTop').value; wxState.second = ''; wxState.third = '';
@@ -1630,6 +1690,7 @@ async function wxSave() {
     }).then(r => r.json());
     if (!j.ok) throw new Error(j.error || '保存失败');
     $('#wxMsg').textContent = '已保存为默认：' + label; toast('默认地区：' + label, 'ok');
+    await loadWeatherDefaultToState(false);
   } catch (e) { $('#wxMsg').textContent = '保存失败：' + e.message; }
 }
 
@@ -1707,6 +1768,8 @@ async function setDefaultCity(city) {
     if (!j.ok) throw new Error(j.error || '设置失败');
     $('#wxCityMsg').textContent = '默认城市已设为：' + body.label;
     toast('默认城市：' + body.label, 'ok');
+    await loadWeatherDefaultToState(true);
+    await loadWeatherPage(false);
   } catch (e) { $('#wxCityMsg').textContent = '设置失败：' + e.message; }
 }
 
@@ -1736,7 +1799,7 @@ async function wxSearch() {
         wxState.country = x.country === '日本' ? 'jp' : 'cn';
         wxState.top = x.top; wxState.second = x.second; wxState.third = x.third;
         $('#wxCountry').value = wxState.country;
-        await loadWeatherPage();
+        await loadWeatherPage(false);
         $('#wxMsg').textContent = '已定位到：' + x.label + '（点「保存为默认」生效）';
       });
     });
@@ -2037,6 +2100,7 @@ $('#diagRestartNapcat').addEventListener('click', async () => {
 });
 $('#ttsGo').addEventListener('click', ttsPlay);
 $('#ttsText').addEventListener('keydown', e => { if (e.key === 'Enter') ttsPlay(); });
+if ($('#ttsModelApply')) $('#ttsModelApply').addEventListener('click', ttsModelApply);
 $('#qqLogBtn').addEventListener('click', () => {
   qqLogOn = !qqLogOn;
   $('#qqLog').classList.toggle('hidden', !qqLogOn);
@@ -2057,7 +2121,7 @@ $('#jsonCancel').addEventListener('click', () => $('#jsonDlg').close());
   initNav();
   try {
     const r = await fetch('/api/status');
-    if (r.ok) showApp(); else showLogin();
+    if (r.ok) { showApp(); loadTtsModel(); } else showLogin();
   } catch (e) { showLogin(); }
 })();
 

@@ -16,4 +16,6 @@ type QQ interface {
 	OpenScanner() error
 	// Installed reports whether mobile QQ is installed.
 	Installed() bool
+	// OpenURL opens a link (e.g. a new APK) with the system browser.
+	OpenURL(url string) error
 }

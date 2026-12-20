@@ -1,0 +1,116 @@
+{
+ "generatedAt": "2026-12-18 09:30:32",
+ "source": "QQ音乐 + 酷狗 + utaten",
+ "bands": {
+  "Poppin'Party": {
+   "file": "Poppin'Party.json",
+   "total": 74,
+   "have": 74,
+   "missing": []
+  },
+  "Afterglow": {
+   "file": "Afterglow.json",
+   "total": 43,
+   "have": 38,
+   "missing": [
+    "Against the Light",
+    "Choco Typhooooon!!",
+    "証は赫く",
+    "夕影と歌う この先も",
+    "フレーム・バイ・フレーム"
+   ]
+  },
+  "Roselia": {
+   "file": "Roselia.json",
+   "total": 63,
+   "have": 62,
+   "missing": [
+    "Resound the Way"
+   ]
+  },
+  "Pastel*Palettes": {
+   "file": "Pastel_Palettes.json",
+   "total": 41,
+   "have": 37,
+   "missing": [
+    "Shine ☆n My Life!",
+    "きみCharmin'",
+    "Come to see YOU!!",
+    "Rainbow of Dreams"
+   ]
+  },
+  "Hello, Happy World!": {
+   "file": "Hello, Happy World!.json",
+   "total": 42,
+   "have": 40,
+   "missing": [
+    "好き・スキ・だいすき〜ズっ！",
+    "めちゃ・くちゃ・ワ〜ルドワイド！"
+   ]
+  },
+  "Morfonica": {
+   "file": "Morfonica.json",
+   "total": 37,
+   "have": 36,
+   "missing": [
+    "Wings of the Lights"
+   ]
+  },
+  "RAISE A SUILEN": {
+   "file": "RAISE A SUILEN.json",
+   "total": 43,
+   "have": 43,
+   "missing": []
+  },
+  "MyGO!!!!!": {
+   "file": "MyGO!!!!!.json",
+   "total": 60,
+   "have": 60,
+   "missing": []
+  },
+  "Ave Mujica": {
+   "file": "Ave Mujica.json",
+   "total": 32,
+   "have": 32,
+   "missing": []
+  },
+  "Millsage": {
+   "file": "Millsage.json",
+   "total": 9,
+   "have": 7,
+   "missing": [
+    "Kishi Kaisen",
+    "Hanshou wa Hairi"
+   ]
+  },
+  "梦限大": {
+   "file": "梦限大.json",
+   "total": 35,
+   "have": 31,
+   "missing": [
+    "Genkai Genjitsu Survival Tenshi",
+    "Ichiban no Hikari",
+    "It's our choice",
+    "Progress Sign"
+   ]
+  },
+  "一家Dumb Rock": {
+   "file": "一家Dumb Rock.json",
+   "total": 9,
+   "have": 9,
+   "missing": []
+  },
+  "CRYCHIC": {
+   "file": "CRYCHIC.json",
+   "total": 5,
+   "have": 5,
+   "missing": []
+  },
+  "sumimi": {
+   "file": "sumimi.json",
+   "total": 1,
+   "have": 1,
+   "missing": []
+  }
+ }
+}

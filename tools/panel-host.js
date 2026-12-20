@@ -22,6 +22,7 @@ const GALLERY_LOG = path.join(LOG_DIR, 'gallery-fetch.log');
 
 const panel = require(path.join(ROOT, 'knowledge', 'panel.js'));
 const store = require(path.join(ROOT, 'knowledge', 'panel-store.js'));
+const ttsModels = require(path.join(ROOT, 'tools', 'tts-models.js'));
 
 function log(s) {
   const line = `[${new Date().toISOString()}] ${s}`;
@@ -479,12 +480,15 @@ async function ttsPreview(text) {
   if (!t) throw new Error('先输入要合成的话');
   const tts = require(path.join(ROOT, 'tools', 'tts-client.js'));
   const isJa = /[\u3040-\u30ff]/.test(t);
+  const curId = ttsModels.getCurrentModel();
+  const cur = ttsModels.getModel(curId) || { name: curId };
+  if (curId === 'rana' && !isJa) throw new Error('乐奈模型仅支持日语（请输入含假名的日文）');
   const res = await tts.synthesize(t.slice(0, 120), { textLang: isJa ? 'ja' : 'zh' });
   const wav = res && res.audio ? res.audio : res;
   if (!wav || !wav.length) throw new Error('合成没有返回音频');
   const out = path.join(ROOT, 'panel-data', 'tts-preview.wav');
   fs.writeFileSync(out, wav);
-  return { text: t.slice(0, 120), kb: +(fs.statSync(out).size / 1024).toFixed(0), ms: (res && res.ms) || 0, lang: isJa ? 'ja' : 'zh' };
+  return { text: t.slice(0, 120), kb: +(fs.statSync(out).size / 1024).toFixed(0), ms: (res && res.ms) || 0, lang: isJa ? 'ja' : 'zh', model: curId, modelName: cur.name };
 }
 
 // ---------------- QQ 接入修复 ----------------
@@ -583,6 +587,12 @@ const actions = {
   async diag() { return diag(); },
   async restartNapcat() { return restartNapcat(); },
   async tts(a) { return ttsPreview(a.text); },
+  async ttsModel() { return await ttsModels.info(); },
+  async ttsModelSet(a) {
+    const r = await ttsModels.setModel(a && a.model);
+    log('TTS 模型切换：' + (r && r.msg ? r.msg : JSON.stringify(r)));
+    return r;
+  },
   async usage() { return (await gw('POST', '/action', { op: 'usage', args: {} }, 8000)).result; },
   async latency() {
     try { return (await gw('POST', '/action', { op: 'latency', args: {} }, 5000)).result; }

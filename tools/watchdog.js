@@ -111,7 +111,8 @@ const services = [
 // 看某个脚本的进程是否已经在跑（网关启动到绑端口有 3~5 秒空窗，只看端口会误判）
 function pidsFor(script) {
   try {
-    const cmd = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*" + script + "*' } | ForEach-Object { $_.ProcessId }";
+    // 注意排除 powershell 自身：它的命令行里也带脚本名，会把查询进程当成目标进程（误判“已在启动中”）
+    const cmd = "Get-CimInstance Win32_Process | Where-Object { $_.Name -notmatch '^(powershell|pwsh|cmd)\\.exe$' -and $_.CommandLine -like '*" + script + "*' } | ForEach-Object { $_.ProcessId }";
     const out = execFileSync('powershell', ['-NoProfile', '-Command', cmd], { timeout: 9000, encoding: 'utf8' });
     const me = process.pid;
     return String(out || '').split(/\s+/).map(Number).filter(n => n && n !== me);

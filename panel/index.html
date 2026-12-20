@@ -452,6 +452,10 @@
     <section class="page" id="page-weather">
       <section class="panel">
         <h2>默认天气地区 <span class="muted small">群里没说城市时，用这里</span></h2>
+        <div class="toolbar wrap" style="margin-bottom:8px">
+          <span class="muted small">当前默认城市</span>
+          <strong id="wxCurrent" style="font-size:16px">加载中…</strong>
+        </div>
         <div class="toolbar wrap">
           <select id="wxCountry" style="flex:0 0 160px">
             <option value="cn">中国</option>
@@ -519,6 +523,15 @@
 
       <section class="panel">
         <h2>TTS 试听 <span class="muted small">走本地 9880 合成，不发给任何人</span></h2>
+        <div class="toolbar wrap" style="margin-bottom:10px">
+          <label class="muted small">语音模型</label>
+          <select id="ttsModel" style="min-width:180px">
+            <option value="mutsumi">睦模型</option>
+            <option value="rana">乐奈模型（青木阳菜）</option>
+          </select>
+          <button id="ttsModelApply" class="ghost">切换模型</button>
+          <span id="ttsModelMsg" class="muted small"></span>
+        </div>
         <div class="toolbar wrap">
           <input id="ttsText" placeholder="输入要合成的话（最多 120 字）" style="flex:1 1 220px">
           <button id="ttsGo" class="primary">合成试听</button>

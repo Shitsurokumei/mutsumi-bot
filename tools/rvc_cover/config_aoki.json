@@ -1,0 +1,23 @@
+{
+  "_说明": "青木阳菜（要乐奈）模型配置。与 config.json 相同，只换 model_name / index_path；f0_target=470：她的训练分布中位 398Hz / p90 530Hz，中位 ≤470Hz 的歌直接原调不降。若想完全原调可把 f0_target 改成 99999。",
+  "rvc_dir": "D:\\RVC\\RVC20240604Nvidia50x0",
+  "model_name": "aoki_hina.pth",
+  "index_path": "logs\\aoki_hina\\added_IVF10924_Flat_nprobe_1_aoki_hina_v2.index",
+  "f0method": "rmvpe",
+  "index_rate": 0.0,
+  "rms_mix_rate": 0.25,
+  "mdx_onnx": "tools\\rvc_cover\\models\\UVR-MDX-NET-Inst_HQ_3.onnx",
+  "work_root": "tmp\\covers",
+  "out_dir": "素材库\\翻唱",
+  "vocal_gain": 1.6,
+  "inst_gain": 0.55,
+  "back_gain_default": 0.4,
+  "back_gain_harmony": 1.3,
+  "back_gain_soft": 0.8,
+  "f0_target": 470.0,
+  "protect_low": 0.33,
+  "protect_high": 0.6,
+  "protect_high_threshold": 380.0,
+  "loudnorm": "loudnorm=I=-14:TP=-1.5:LRA=11",
+  "mp3_bitrate": "192k"
+}

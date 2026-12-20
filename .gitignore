@@ -73,3 +73,17 @@ panel/pet/model_nizima/
 # Python 字节码
 __pycache__/
 *.pyc
+
+# ===== 桌面端 / 移动端 / 安装器：只留源码，不留打包产物 =====
+desktop-app/build/
+desktop-app/*.exe
+release/*
+!release/*.md
+*.tar.gz
+*.aab
+*.apk
+
+# ===== 翻唱插件：第三方 ONNX 模型与原始抓取数据不入库 =====
+tools/rvc_cover/models/
+tools/rvc_cover/whitelist/_raw/
+

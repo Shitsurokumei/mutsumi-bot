@@ -36,6 +36,8 @@ import (
 	"mutsumi-mobile/modules/qqopen"
 )
 
+const appVersion = "0.6.0"
+
 // ---------------- 状态 ----------------
 
 // snap 是一次轮询拿到的全部状态。字段都是可比较的，直接用普通 Signal。
@@ -93,6 +95,10 @@ type app struct {
 	pwdOld  *ui.Signal[string]
 	pwdNew  *ui.Signal[string]
 
+	updVer  *ui.Signal[string]
+	updURL  *ui.Signal[string]
+	updNote *ui.Signal[string]
+
 	canNet   bool
 	started  bool
 	mu       sync.Mutex
@@ -120,6 +126,9 @@ func newApp() *app {
 		lanOn:   ui.NewSignal(true),
 		pwdOld:  ui.NewSignal(""),
 		pwdNew:  ui.NewSignal(""),
+		updVer:  ui.NewSignal(""),
+		updURL:  ui.NewSignal(""),
+		updNote: ui.NewSignal("检查更新中…"),
 	}
 	if a.bg != nil {
 		a.bgSrc.Set(a.bg)
@@ -272,6 +281,14 @@ func (a *app) settingsPage() {
 				ui.Row().Style(s.Gap(8), s.Width(s.Fill)).Children(func() {
 					ui.PrimaryButton("从相册选图").OnClick(func() { a.pickBackground() })
 					ui.Button("恢复默认背景").OnClick(func() { a.resetBackground() })
+				})
+			})
+			ui.Box().Style(cardStyle).Children(func() {
+				ui.Text("应用更新").Style(h2Style)
+				ui.Text("当前版本 v" + appVersion + "（启动时自动检查 GitHub 更新）").Style(muted)
+				ui.Text(func() string { return a.updNote.Get() }).Style(muted)
+				ui.Show(func() bool { return a.updURL.Get() != "" }, func() {
+					ui.PrimaryButton(func() string { return "下载并安装 v" + a.updVer.Get() }).OnClick(func() { a.openUpdate() })
 				})
 			})
 			ui.Box().Style(cardStyle).Children(func() {
@@ -929,6 +946,7 @@ func main() {
 	mygo.App.WhenReady(func() {
 		a.canNet = true
 		a.loadPrefs()
+		go a.checkUpdate()
 		mygo.NewWindow(mygo.WindowOptions{
 			Title:     "睦子米",
 			Width:     420,
@@ -942,4 +960,92 @@ func main() {
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+
+// ---------------- 自动更新（GitHub Releases：mobile-vX.Y.Z） ----------------
+type ghAsset struct {
+	Name string `json:"name"`
+	URL  string `json:"browser_download_url"`
+}
+type ghRelease struct {
+	Tag        string    `json:"tag_name"`
+	Draft      bool      `json:"draft"`
+	Prerelease bool      `json:"prerelease"`
+	Body       string    `json:"body"`
+	Assets     []ghAsset `json:"assets"`
+}
+
+func parseVer(v string) [3]int {
+	var out [3]int
+	parts := strings.Split(strings.TrimPrefix(v, "v"), ".")
+	for i := 0; i < len(parts) && i < 3; i++ {
+		n := 0
+		for _, c := range parts[i] {
+			if c < '0' || c > '9' { break }
+			n = n*10 + int(c-'0')
+		}
+		out[i] = n
+	}
+	return out
+}
+func verCmp(a, b [3]int) int {
+	for i := 0; i < 3; i++ {
+		if a[i] != b[i] { if a[i] > b[i] { return 1 }; return -1 }
+	}
+	return 0
+}
+
+func (a *app) checkUpdate() {
+	cl := &http.Client{Timeout: 12 * time.Second}
+	req, err := http.NewRequest("GET", "https://api.github.com/repos/Shitsurokumei/mutsumi-bot/releases?per_page=40", nil)
+	if err != nil { a.updNote.Set("检查更新失败"); return }
+	req.Header.Set("User-Agent", "mutsumi-mobile")
+	req.Header.Set("Accept", "application/vnd.github+json")
+	resp, err := cl.Do(req)
+	if err != nil { a.updNote.Set("检查更新失败（网络不可用）"); return }
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if resp.StatusCode != 200 { a.updNote.Set(fmt.Sprintf("检查更新失败（HTTP %d）", resp.StatusCode)); return }
+	var rels []ghRelease
+	if err := json.Unmarshal(body, &rels); err != nil { a.updNote.Set("检查更新失败（返回格式异常）"); return }
+	cur := parseVer(appVersion)
+	bestVer := cur
+	var best *ghRelease
+	var bestURL string
+	for i := range rels {
+		r := &rels[i]
+		if r.Draft || r.Prerelease || !strings.HasPrefix(r.Tag, "mobile-v") { continue }
+		v := parseVer(strings.TrimPrefix(r.Tag, "mobile-v"))
+		if verCmp(v, bestVer) <= 0 { continue }
+		for _, as := range r.Assets {
+			if strings.HasSuffix(strings.ToLower(as.Name), ".apk") {
+				bestVer = v; best = r; bestURL = as.URL; break
+			}
+		}
+	}
+	if best == nil || bestURL == "" {
+		a.updNote.Set("已是最新版本 v" + appVersion)
+		a.updURL.Set("")
+		return
+	}
+	ver := strings.TrimPrefix(best.Tag, "mobile-v")
+	note := strings.TrimSpace(best.Body)
+	if len(note) > 160 { note = note[:160] + "…" }
+	msg := "发现新版本 v" + ver + "（当前 v" + appVersion + "）"
+	if note != "" { msg += "：" + strings.ReplaceAll(note, "\n", " ") }
+	a.updVer.Set(ver)
+	a.updURL.Set(bestURL)
+	a.updNote.Set(msg)
+}
+
+func (a *app) openUpdate() {
+	u := a.updURL.Peek()
+	if u == "" { return }
+	qq, err := qqopen.NewQQ()
+	if err == nil {
+		if err := qq.OpenURL(u); err == nil { return }
+	}
+	a.ctx.Clipboard().SetText(u)
+	a.ctx.Toast("已复制下载链接，请在浏览器打开")
 }

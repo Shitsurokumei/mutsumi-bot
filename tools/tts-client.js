@@ -19,6 +19,8 @@ const http = require('http');
 
 const ROOT = path.join(__dirname, '..');
 const REFS_PATH = path.join(__dirname, 'tts-refs.json');
+const REFS_RANA_PATH = path.join(__dirname, 'tts-refs-rana.json');
+const ttsModels = require(path.join(__dirname, 'tts-models.js'));
 const { stripActions, polish } = require(path.join(ROOT, 'knowledge', 'text-clean.js'));
 
 const TTS_URL = process.env.TTS_URL || 'http://127.0.0.1:9880';
@@ -26,8 +28,9 @@ const TIMEOUT_MS = Number(process.env.TTS_TIMEOUT_MS || 90000);
 const RETRIES = Number(process.env.TTS_RETRIES || 2);
 const MAX_CHARS = Number(process.env.TTS_MAX_CHARS || 120);
 
-function loadRefs() {
-  try { return JSON.parse(fs.readFileSync(REFS_PATH, 'utf8')); }
+function loadRefs(modelId) {
+  const p = modelId === 'rana' ? REFS_RANA_PATH : REFS_PATH;
+  try { return JSON.parse(fs.readFileSync(p, 'utf8')); }
   catch { return null; }
 }
 
@@ -64,7 +67,8 @@ function prepareText(raw) {
   t = stripActions(t);
   t = t.replace(/[「」『』“”"']/g, '');
   t = t.replace(/\s+/g, ' ').trim();
-  if (t.length > MAX_CHARS) t = t.slice(0, MAX_CHARS);
+  const maxc = Number(process.env.TTS_MAX_CHARS || MAX_CHARS);
+  if (t.length > maxc) t = t.slice(0, maxc);
   return t;
 }
 
@@ -94,41 +98,132 @@ function postJSON(url, body, timeoutMs) {
   });
 }
 
+// 乐奈模型（纯日语）长句拆短：按句号拆，短句向后合并，过长再按逗号拆
+function splitJaSentences(text, minChars = 14, maxChars = 55) {
+  const raw = String(text || '').trim();
+  if (!raw) return [];
+  const parts = raw.match(/[^。！？!?]+[。！？!?]?/g) || [raw];
+  const units = [];
+  for (let s of parts) {
+    s = s.trim();
+    if (!s) continue;
+    if (s.length <= maxChars) { units.push(s); continue; }
+    let buf = '';
+    for (const seg of (s.match(/[^、，,]+[、，,]?/g) || [s])) {
+      if (buf && (buf + seg).length > maxChars - 5) { units.push(buf); buf = seg; }
+      else buf += seg;
+    }
+    if (buf) units.push(buf);
+  }
+  const out = [];
+  let cur = '';
+  for (const u of units) {
+    if (!cur) cur = u;
+    else if (cur.length < minChars && (cur + u).length <= maxChars) cur += u;
+    else { out.push(cur); cur = u; }
+  }
+  if (cur) out.push(cur);
+  if (out.length >= 2 && out[out.length - 1].length < 8 && (out[out.length - 2] + out[out.length - 1]).length <= maxChars) {
+    out[out.length - 2] += out[out.length - 1]; out.pop();
+  }
+  return out;
+}
+
+// 拼接多个 WAV（同采样率/声道/位深），句间插入 gapSec 秒静音
+function parseWav(buf) {
+  if (buf.length < 44 || buf.toString('ascii', 0, 4) !== 'RIFF') throw new Error('TTS 返回的不是 WAV');
+  let off = 12; let fmt = null; let data = null;
+  while (off + 8 <= buf.length) {
+    const id = buf.toString('ascii', off, off + 4);
+    const size = buf.readUInt32LE(off + 4);
+    const start = off + 8;
+    if (id === 'fmt ') {
+      fmt = { channels: buf.readUInt16LE(start + 2), sampleRate: buf.readUInt32LE(start + 4), bits: buf.readUInt16LE(start + 14) };
+    } else if (id === 'data') {
+      data = buf.subarray(start, Math.min(buf.length, start + size));
+      break;
+    }
+    off = start + size + (size % 2);
+  }
+  if (!fmt || !data) throw new Error('WAV 解析失败');
+  return { fmt, data };
+}
+function concatWav(buffers, gapSec = 0.10) {
+  if (buffers.length === 1) return buffers[0];
+  const parsed = buffers.map(parseWav);
+  const fmt = parsed[0].fmt;
+  const bps = fmt.channels * (fmt.bits / 8);
+  const gap = gapSec > 0 ? Buffer.alloc(Math.floor(fmt.sampleRate * gapSec) * bps) : Buffer.alloc(0);
+  const chunks = [];
+  parsed.forEach((p, i) => { if (i > 0 && gap.length) chunks.push(gap); chunks.push(p.data); });
+  const data = Buffer.concat(chunks);
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0); h.writeUInt32LE(36 + data.length, 4); h.write('WAVE', 8);
+  h.write('fmt ', 12); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(fmt.channels, 22);
+  h.writeUInt32LE(fmt.sampleRate, 24); h.writeUInt32LE(fmt.sampleRate * bps, 28);
+  h.writeUInt16LE(bps, 32); h.writeUInt16LE(fmt.bits, 34);
+  h.write('data', 36); h.writeUInt32LE(data.length, 40);
+  return Buffer.concat([h, data]);
+}
+
 async function synthesize(text, options = {}) {
-  const refs = loadRefs();
-  if (!refs) throw new Error('缺少 tools\\tts-refs.json（先运行 node tools\\make-tts-refs.js）');
+  const modelId = options.model || ttsModels.getCurrentModel();
+  const isRana = modelId === 'rana';
+  const refs = loadRefs(modelId);
+  if (!refs) throw new Error('缺少参考配置：' + (isRana ? 'tools\\tts-refs-rana.json' : 'tools\\tts-refs.json'));
 
   const clean = prepareText(text);
   if (!clean) throw new Error('文本为空');
 
   const emotion = options.emotion || guessEmotion(text);
   const ref = refs[emotion] || refs.normal;
-  if (!ref) throw new Error('tts-refs.json 里没有 ' + emotion + ' 的参考音频');
+  if (!ref) throw new Error('参考配置里没有 ' + emotion + ' 的参考音频');
 
-  const body = {
-    text: clean,
-    text_lang: options.textLang || 'zh',
+  let textLang = isRana ? 'all_ja' : (options.textLang || 'zh');
+  let promptLang = isRana ? 'all_ja' : (ref.lang || 'zh');
+  const baseBody = {
+    text_lang: textLang,
     ref_audio_path: resolveRefAudio(ref.audio),
-    prompt_lang: ref.lang || 'zh',
+    prompt_lang: promptLang,
     prompt_text: ref.text || '',
-    text_split_method: 'cut0',     // 整句一次合成；cut5 会被服务端只取第一段（~1 秒）
+    text_split_method: 'cut0',     // 整句一次合成；cut0 保证服务端只取第一段时也是完整句子
     batch_size: 1,
     media_type: 'wav',
     streaming_mode: false,
   };
 
-  let lastErr = null;
-  for (let attempt = 0; attempt <= RETRIES; attempt++) {
-    const t0 = Date.now();
-    try {
-      const buf = await postJSON(TTS_URL + '/tts', body, TIMEOUT_MS);
-      return { audio: buf, ms: Date.now() - t0, emotion, text: clean, lang: body.text_lang, attempt };
-    } catch (e) {
-      lastErr = e;
-      if (attempt < RETRIES) await new Promise(r => setTimeout(r, 800));
+  async function callOnce(body) {
+    let lastErr = null;
+    for (let attempt = 0; attempt <= RETRIES; attempt++) {
+      try {
+        const t0 = Date.now();
+        const buf = await postJSON(TTS_URL + '/tts', body, TIMEOUT_MS);
+        return { buf, ms: Date.now() - t0, attempt };
+      } catch (e) {
+        lastErr = e;
+        if (attempt < RETRIES) await new Promise(r => setTimeout(r, 800));
+      }
     }
+    throw lastErr || new Error('合成失败');
   }
-  throw lastErr || new Error('合成失败');
+
+  // 乐奈模型：纯日语；多句时逐句合成再拼接（避免长文单次合成不稳/断点）
+  if (isRana) {
+    const parts = splitJaSentences(clean);
+    const bufs = []; let totalMs = 0, lastAttempt = 0;
+    for (const part of parts) {
+      const body = Object.assign({}, baseBody, { text: part });
+      const r = await callOnce(body);
+      bufs.push(r.buf); totalMs += r.ms; lastAttempt = r.attempt;
+    }
+    return {
+      audio: concatWav(bufs, 0.10), ms: totalMs, emotion, text: clean,
+      lang: textLang, attempt: lastAttempt, model: modelId, parts: parts.length,
+    };
+  }
+
+  const r = await callOnce(Object.assign({}, baseBody, { text: clean }));
+  return { audio: r.buf, ms: r.ms, emotion, text: clean, lang: textLang, attempt: r.attempt, model: modelId };
 }
 
 // ---------------- CLI ----------------
@@ -162,4 +257,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { synthesize, prepareText, guessEmotion };
+module.exports = { synthesize, prepareText, guessEmotion, splitJaSentences, concatWav };

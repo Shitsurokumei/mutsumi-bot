@@ -676,6 +676,23 @@ function start(opts = {}) {
         return sendJson(res, 200, { ok: true, result: list });
       }
 
+      // 读当前默认地区（overrides.json 的 weather.region，否则回落 config.yaml weather_city）
+      if (p === '/api/weather/default' && req.method === 'GET') {
+        const ov = store.overrides() || {};
+        let r = ov['weather.region'] || null;
+        let source = 'override';
+        if (!r) {
+          source = 'config';
+          let label = '';
+          try {
+            const txt = fs.readFileSync(path.join(ROOT, 'config.yaml'), 'utf8');
+            const m = txt.match(/weather_city:\s*"([^"]*)"/);
+            if (m && m[1]) label = m[1].trim();
+          } catch (e) { }
+          r = { country: '', top: '', second: '', third: '', label };
+        }
+        return sendJson(res, 200, { ok: true, region: r, label: r.label || '', source });
+      }
       // 存默认地区（写 overrides.json，不动 config.yaml）
       if (p === '/api/weather/default' && req.method === 'POST') {
         const b = await readBody(req);
@@ -889,6 +906,20 @@ function start(opts = {}) {
           store.audit({ who: user, ip, action: 'napcat-restart', target: 'NapCat', detail: '重启' });
           return sendJson(res, 200, { ok: true, data: r });
         } catch (e) { return sendJson(res, 200, { ok: false, error: e.message }); }
+      }
+      if (p === '/api/tts/model') {
+        if (req.method === 'GET') {
+          try { return sendJson(res, 200, { ok: true, data: await actions.ttsModel() }); }
+          catch (e) { return sendJson(res, 200, { ok: false, error: e.message }); }
+        }
+        if (req.method === 'POST') {
+          const b = await readBody(req);
+          try {
+            const r = await actions.ttsModelSet({ model: b.model });
+            store.audit({ who: user, ip, action: 'tts-model', target: 'TTS', detail: String(b.model || '') });
+            return sendJson(res, 200, { ok: true, data: r });
+          } catch (e) { return sendJson(res, 200, { ok: false, error: e.message }); }
+        }
       }
       if (p === '/api/tts' && req.method === 'POST') {
         const b = await readBody(req);

@@ -1,0 +1,22 @@
+{
+  "normal": {
+    "audio": "tts/ai Rana-Sound/normal.wav",
+    "text": "前から皆さんにビリビリのアカウントを作ってくださいって言われていたので、今回やっと作ることができて嬉しいです",
+    "lang": "all_ja"
+  },
+  "cold": {
+    "audio": "tts/ai Rana-Sound/cold.wav",
+    "text": "私がここにたどり着くのに家にスマホを忘れてね",
+    "lang": "all_ja"
+  },
+  "doubt": {
+    "audio": "tts/ai Rana-Sound/doubt.wav",
+    "text": "なんとかかんとかスマホなしで横浜駅にたどり着いてね",
+    "lang": "all_ja"
+  },
+  "excited": {
+    "audio": "tts/ai Rana-Sound/excited.wav",
+    "text": "かわいいこれなんかストラップみたいになっているのでカバンにもつけられますしここがねクリップになって",
+    "lang": "all_ja"
+  }
+}

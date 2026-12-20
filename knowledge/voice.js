@@ -13,6 +13,7 @@ const { execFileSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const OUT_DIR = path.join(ROOT, '_voice');
 const tts = require(path.join(ROOT, 'tools', 'tts-client.js'));
+const ttsModels = require(path.join(ROOT, 'tools', 'tts-models.js'));
 
 let silkLib = null;
 function getSilk() {
@@ -251,8 +252,9 @@ async function buildVoice(text, log, maxChars = 80) {
       const detail = diag.map(d => `第${d.try}次 ok=${d.ok} 思考=${d.thinking}字符 eval=${d.evalCount} 错误=${d.error || '无'}`).join('；');
       log(`语音翻译失败 ${failed}/${srcChunks.length} 段（模型=${usedModel || '?'}，兜底=${TRANS.fallback}）` + (detail ? '｜' + detail : ''));
     }
-    if (TRANS.fallback !== 'zh') {
-      if (log) log('语音跳过：翻译不可用，本次只发文字');
+    const curModel = ttsModels.getCurrentModel();
+    if (TRANS.fallback !== 'zh' || curModel === 'rana') {
+      if (log) log('语音跳过：翻译不可用' + (curModel === 'rana' ? '（乐奈模型仅支持日语，不用中文兜底）' : '') + '，本次只发文字');
       return { ja: [], skipped: true, reason: 'translate-failed', model: usedModel };
     }
     // 中文兜底：音色还是睦子米，但字音至少是对的

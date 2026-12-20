@@ -1,0 +1,9 @@
+{
+  "_说明": "翻唱插件。群里 #翻唱 歌名 或 @我 唱 歌名；私聊直接说。后台跑 tools\\rvc_cover 全自动流水线，完成后以 silk 语音条发送（sendMode=silk；改成 file 则发 mp3 文件）。翻唱前先查歌词（tools\\rvc_cover\\lyrics），完成后用本地模型生成睦口吻的专属评价（evalEnable/evalModel）。",
+  "enable": true,
+  "pickTimeoutSeconds": 180,
+  "maxList": 6,
+  "sendMode": "silk",
+  "evalEnable": true,
+  "evalModel": "mutsumi-14b"
+}
