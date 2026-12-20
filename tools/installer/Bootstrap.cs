@@ -320,6 +320,8 @@ static class Bootstrap
         if (parts.Count == 0) throw new Exception("Release 中缺少 " + baseName + ".zip（或其分卷）");
         string partsDir = destZip + ".parts";
         Directory.CreateDirectory(partsDir);
+        // 上次取消/断电残留的半截临时文件清掉（已完成的正式分卷保留，用于续传）
+        try { foreach (string tf in Directory.GetFiles(partsDir, "*.tmp")) { try { File.Delete(tf); } catch (Exception) { } } } catch (Exception) { }
 
         List<string> todo = new List<string>();
         long skippedBytes = 0;
