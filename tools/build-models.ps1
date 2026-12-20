@@ -5,7 +5,7 @@
 #       powershell -File tools\build-models.ps1 -DryRun      # 只统计
 #       powershell -File tools\build-models.ps1              # 真打包（约 28 GB，很慢）
 param(
-  [string]$OutDir = 'M:\睦子米（2.2.4）\本地模型',
+  [string]$OutDir = 'M:\睦子米（2.3.0）\本地模型',
   [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'

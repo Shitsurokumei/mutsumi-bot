@@ -6,7 +6,7 @@
 #      powershell -File tools\build-payload.ps1 -DryRun           # 只统计每组件多少文件多少 MB
 #      powershell -File tools\build-payload.ps1                   # 真打包（会写 payload.zip，很慢）
 param(
-  [string]$OutDir = 'M:\睦子米（2.2.4）\安装程序',
+  [string]$OutDir = 'M:\睦子米（2.3.0）\安装程序',
   [switch]$ManifestOnly,
   [switch]$DryRun,
   [switch]$AllModels,
@@ -19,7 +19,7 @@ $src   = 'M:\睦子米'
 $base  = Join-Path $src 'models'
 $zipPath = Join-Path $OutDir 'payload.zip'
 $manPath = Join-Path $OutDir 'installer-manifest.json'
-$version = '2.2.4'
+$version = '2.3.0'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
@@ -170,7 +170,8 @@ AddDir (Join-Path $libRoot '音乐') '素材库/音乐' 'music'
 
 # ---------------- 6) voice：TTS / ASR ----------------
 foreach ($d in 'tts') {
-  AddDir (Join-Path $src $d) $d 'voice'
+  # 排除训练日志 / 旧 torch 备份(~orch) / torch 静态 lib / 训练用 sv 预训练，约省 9 GB
+  AddDir (Join-Path $src $d) $d 'voice' '\\tts\\(logs\\|runtime\\Lib\\site-packages\\~orch\\|runtime\\Lib\\site-packages\\torch\\lib\\[^\\]+\.lib$|GPT_SoVITS\\pretrained_models\\sv\\)'
 }
 
 # ---------------- 7) 模型 ----------------

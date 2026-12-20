@@ -8,7 +8,7 @@
 #   powershell -File tools\build-all.ps1 -SkipModels      # 只出程序包（快速验证）
 #   powershell -File tools\build-all.ps1 -OnlyInstaller   # 只重编译安装器 exe
 param(
-  [string]$OutRoot = 'M:\睦子米（2.2.4）',
+  [string]$OutRoot = 'M:\睦子米（2.3.0）',
   [switch]$SkipModels,
   [switch]$SkipPayload,
   [switch]$OnlyInstaller
