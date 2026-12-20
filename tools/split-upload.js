@@ -16,7 +16,7 @@ if (!tag || !src || !prefix) { console.error('用法: node tools/split-upload.js
 const PART = partSizeArg ? Number(partSizeArg) : 1900000000;
 const TOKEN = (process.env.GITHUB_TOKEN || fs.readFileSync(path.join(ROOT, 'panel-data', 'github-token.txt'), 'utf8')).trim();
 const TMPDIR = path.join(path.dirname(src), '.parts-tmp');
-const LOG = path.join(path.dirname(src), 'split-upload.log');
+const LOG = path.join(path.dirname(src), 'split-upload-' + prefix.replace(/[^a-z0-9.]/gi, '_') + '.log');
 
 function log(s) { const line = `[${new Date().toISOString()}] ${s}`; try { fs.appendFileSync(LOG, line + '\n'); } catch (_) {} console.log(line); }
 
