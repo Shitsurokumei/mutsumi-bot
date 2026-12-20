@@ -69,7 +69,7 @@ var bgJPG []byte
 //go:embed resources/icon.png
 var iconPNG []byte
 
-const appVersion = "1.0.5"
+const appVersion = "1.0.6"
 
 var appTray *mygo.Tray
 
@@ -184,6 +184,7 @@ type app struct {
 	pass    *ui.Signal[string]
 	tab     *ui.Signal[int]
 	sub     *ui.Signal[string]
+	page    *ui.Signal[string]
 	snap    *ui.Signal[snap]
 	connErr *ui.Signal[string]
 	busy    *ui.Signal[string]
@@ -215,6 +216,7 @@ func newApp() *app {
 		pass:    ui.NewSignal(""),
 		tab:     ui.NewSignal(0),
 		sub:     ui.NewSignal(""),
+		page:    ui.NewSignal("overview"),
 		snap:    ui.NewSignal(snap{}),
 		connErr: ui.NewSignal(""),
 		busy:    ui.NewSignal(""),
@@ -234,13 +236,24 @@ func newApp() *app {
 }
 
 var (
-	pageStyle = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Padding(14), s.Gap(10))
-	cardStyle = s.Of(s.Width(s.Fill), s.Padding(14), s.Background(s.Palette.Surface), s.Radius(14), s.Gap(8))
-	h2Style   = s.Of(s.FontSize(17), s.FontWeight(s.Bold))
-	bigTitle  = s.Of(s.FontSize(22), s.FontWeight(s.Bold))
-	muted     = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-	good      = s.Of(s.FontSize(18), s.FontWeight(s.Bold), s.TextColor(s.Palette.Success))
-	scrollCol = s.Of(s.Gap(10), s.Padding(2, 0, 24, 0))
+	pageStyle  = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Gap(0))
+	// 对齐原网页面板：半透明白色玻璃卡片 + 16 圆角 + 细边框
+	cardStyle  = s.Of(s.Width(s.Fill), s.Padding(18, 16), s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.72), s.RGBA(28, 30, 38, 0.78))), s.Radius(16), s.Gap(10), s.BorderWidth(1), s.BorderColor(s.LightDark(s.RGBA(255, 255, 255, 0.85), s.RGBA(255, 255, 255, 0.08))))
+	h2Style    = s.Of(s.FontSize(16), s.FontWeight(s.Bold))
+	bigTitle   = s.Of(s.FontSize(18), s.FontWeight(s.Bold))
+	muted      = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	good       = s.Of(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(s.Palette.Success))
+	scrollCol  = s.Of(s.Gap(12), s.Padding(0, 0, 24, 0))
+	// 侧边栏 / 顶部标题栏
+	sideStyle  = s.Of(s.Width(212), s.Height(s.Fill), s.Padding(14, 12), s.Gap(6), s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.82), s.RGBA(22, 24, 31, 0.9))), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.LightDark(s.RGBA(17, 24, 39, 0.08), s.RGBA(255, 255, 255, 0.08))))
+	brandStyle = s.Of(s.FontSize(15), s.FontWeight(s.Bold))
+	navGroupStyle = s.Of(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.Padding(10, 4, 4, 4))
+	navItemStyle  = s.Of(s.Width(s.Fill), s.Padding(8, 11), s.Radius(11), s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.36), s.RGBA(255, 255, 255, 0.05))))
+	navItemActive = s.Of(s.Background(s.LightDark(s.RGBA(255, 255, 255, 1), s.RGBA(255, 255, 255, 0.14))), s.BorderWidth(1), s.BorderColor(s.LightDark(s.RGBA(107, 138, 253, 0.35), s.RGBA(107, 138, 253, 0.5))))
+	navTxt        = s.Of(s.FontSize(13), s.TextColor(s.Palette.Text))
+	navTxtActive  = s.Of(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(s.LightDark(s.RGBA(107, 138, 253, 1), s.RGBA(150, 176, 255, 1))))
+	topbarStyle   = s.Of(s.Width(s.Fill), s.Padding(16, 2, 10, 2), s.Gap(12), s.Align(s.Center))
+	pageTitleStyle = s.Of(s.FontSize(17), s.FontWeight(s.Bold))
 )
 
 // ---------------- 视图 ----------------
@@ -252,22 +265,59 @@ func (a *app) view() {
 		a.started = true
 		a.startSession(c, a.host.Peek(), a.pass.Peek())
 	}
-	content := func() {
-		ui.Column().Style(pageStyle).Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
-				ui.Text("睦子米").Style(bigTitle)
-				ui.Text(func() string { return a.connLabel() }).Style(muted)
-			})
-			ui.Tabs(a.tab, "状态", "QQ 登录", "更多", "设置")
-			ui.TabPanels(a.tab, a.statusPage, a.qqPage, a.morePage, a.settingsPage)
-		})
-	}
-	// 背景图铺满 + 半透明遮罩（浅色 / 深色主题各自一档），页面内容叠在上面；
-	// a.bgSrc 是信号：从相册选新图后会跟着换。
 	ui.ZStack().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Image(a.bgSrc).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
-		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.64), s.RGBA(16, 16, 20, 0.74))))
-		content()
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.LightDark(s.RGBA(238, 241, 247, 0.78), s.RGBA(16, 16, 20, 0.82))))
+		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			// ---- 左侧导航栏（与原控制台一致：概览 / QQ 连接 / 桌宠 + 会话 / 内容 / 系统 分组）----
+			ui.Column().Style(sideStyle).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Padding(2, 6, 10, 6)).Children(func() {
+					ui.Text("睦子米 · 控制台").Style(brandStyle)
+					ui.Show(func() bool {
+						sn := a.snap.Get()
+						return sn.at != "" && sn.err == ""
+					}, func() {
+						ui.Text("● 已连接").Style(s.Of(s.FontSize(11), s.TextColor(s.Palette.Success)))
+					}, func() {
+						ui.Text("○ 未连接").Style(s.Of(s.FontSize(11), s.TextColor(s.Palette.Danger)))
+					})
+				})
+				ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
+						for _, grp := range panelNav {
+							if grp.Label != "" {
+								ui.Text(grp.Label).Style(navGroupStyle)
+							}
+							for _, it := range grp.Items {
+								key, title := it.Key, it.Title
+								ui.Dynamic(func() {
+									active := a.page.Get() == key
+									st := navItemStyle
+									txt := navTxt
+									if active {
+										st = s.Of(navItemStyle, navItemActive)
+										txt = navTxtActive
+									}
+									ui.Box().Style(st).OnClick(func() { a.goPage(key) }).Children(func() {
+										ui.Text(title).Style(txt)
+									})
+								})
+							}
+						}
+					})
+				})
+				ui.Text("v" + appVersion).Style(s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted)))
+			})
+			// ---- 右侧主区域：顶部标题栏 + 当前页面 ----
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, 22, 12, 0)).Children(func() {
+				ui.Row().Style(topbarStyle).Children(func() {
+					ui.Text(func() string { return panelPageTitles[a.page.Get()] }).Style(s.Of(pageTitleStyle, s.NoWrap(true), s.Shrink(0)))
+					ui.Box().Style(s.Grow(1))
+					ui.Text(func() string { return a.connLabel() + " · 更新于 " + orDash(a.snap.Get().at) }).Style(s.Of(muted, s.NoWrap(true), s.Shrink(0)))
+				})
+				ui.Dynamic(func() { a.renderPage(a.page.Get()) })
+			})
+		})
 	})
 }
 
@@ -275,7 +325,8 @@ func (a *app) statusPage() {
 	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Column().Style(scrollCol).Children(func() {
 			ui.Box().Style(cardStyle).Children(func() {
-				ui.Text("机器人状态").Style(h2Style)
+				ui.Text("机器人").Style(h2Style)
+				ui.Text("控制台是独立进程，停止后仍能在这里启动").Style(muted)
 				ui.Text(func() string { return a.statusLine() })
 				ui.Text(func() string {
 					sn := a.snap.Get()
@@ -289,10 +340,12 @@ func (a *app) statusPage() {
 					return fmt.Sprintf("消息 %d 条　最近一分钟 %d 条　更新于 %s", sn.msgs, sn.msgsPerMin, orDash(sn.at))
 				}).Style(muted)
 			})
-			ui.Row().Style(s.Gap(10), s.Width(s.Fill)).Children(func() {
+			ui.Row().Style(s.Gap(10), s.Width(s.Fill), s.Wrap(true)).Children(func() {
 				ui.PrimaryButton("启动机器人").OnClick(func() { a.botAction("start", "正在启动机器人…") })
 				ui.Button("停止机器人").OnClick(func() { a.botAction("stop", "正在停止机器人…") })
+				ui.Button("整理记忆").OnClick(func() { a.maintAction("ingest", "", "正在整理记忆…") })
 			})
+			ui.Text("启动会依次拉起 网关 / 记录器 / NapCat / TTS / ASR / 看门狗；停止会全部关掉（控制台保持运行）。").Style(muted)
 			ui.Text(a.busy).Style(muted)
 		})
 	})
@@ -302,6 +355,8 @@ func (a *app) qqPage() {
 	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Column().Style(scrollCol).Children(func() {
 			ui.Box().Style(cardStyle).Children(func() {
+				ui.Text("QQ 连接").Style(h2Style)
+				ui.Text("NapCat 关了或 QQ 掉线时，这里出二维码，不用去看黑窗口").Style(muted)
 				ui.Show(func() bool { return a.snap.Get().isLogin }, func() {
 					ui.Text("QQ 已登录").Style(good)
 					ui.Text(func() string {
@@ -350,6 +405,19 @@ func (a *app) qqPage() {
 				}).Style(muted)
 			})
 
+			ui.Box().Style(cardStyle).Children(func() {
+				ui.Text("NapCat 日志").Style(h2Style)
+				ui.Text("QQ 协议端输出（logs\\napcat.out.log 最近几十行）").Style(muted)
+				ui.Button("刷新").OnClick(func() { a.loadQQLog() })
+				ui.Dynamic(func() {
+					lines := a.d.qqLog.Get()
+					if len(lines) == 0 {
+						ui.Text("（还没有输出。启动一次 NapCat 后这里就能看到它的日志。）").Style(muted)
+						return
+					}
+					ui.Text(strings.Join(lines, "\n")).Style(monoTxt)
+				})
+			})
 			ui.Text(a.busy).Style(muted)
 		})
 	})

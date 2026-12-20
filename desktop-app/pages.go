@@ -373,7 +373,7 @@ func newData() *data {
 // ---------------- 通用小工具 ----------------
 
 var (
-	rowStyle  = s.Of(s.Width(s.Fill), s.Padding(12), s.Background(s.Palette.Surface), s.Radius(12), s.Gap(4))
+	rowStyle  = s.Of(s.Width(s.Fill), s.Padding(12), s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.5), s.RGBA(28, 30, 38, 0.55))), s.BorderWidth(1), s.BorderColor(s.LightDark(s.RGBA(255, 255, 255, 0.7), s.RGBA(255, 255, 255, 0.06))), s.Radius(12), s.Gap(4))
 	subHeader = s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))
 	rowTitle  = s.Of(s.FontSize(15), s.FontWeight(s.Bold))
 	bodyTxt   = s.Of(s.FontSize(14))
@@ -1615,32 +1615,36 @@ func (a *app) loadSearchlog() {
 // ---------------- 戳一戳互动 ----------------
 
 func (a *app) interactPage() {
-	ui.Text(func() string { return a.d.pokeStat.Get() }).Style(smallTxt)
-	ui.Row().Style(s.Gap(10)).Children(func() {
-		ui.Text("启用戳一戳").Style(bodyTxt)
-		ui.Switch(a.d.pokeOn, "")
-		ui.Text("被戳时戳回去").Style(bodyTxt)
-		ui.Switch(a.d.pokeBack, "")
-	})
-	ui.TextInput(a.d.pokeCool).Placeholder("3").Label("冷却（秒）")
-	ui.Text("陌生人台词（每行一句）").Style(smallTxt)
-	ui.TextArea(a.d.pokeS).Style(s.Width(s.Fill), s.MinHeight(90))
-	ui.Text("好友台词（每行一句）").Style(smallTxt)
-	ui.TextArea(a.d.pokeF).Style(s.Width(s.Fill), s.MinHeight(90))
-	ui.Text("主人台词（每行一句）").Style(smallTxt)
-	ui.TextArea(a.d.pokeM).Style(s.Width(s.Fill), s.MinHeight(90))
-	ui.Row().Style(s.Gap(8)).Children(func() {
-		ui.PrimaryButton("保存").OnClick(func() { a.doSaveInteract() })
-		ui.Button("刷新").OnClick(func() { a.loadInteract() })
-	})
 	ui.Box().Style(cardStyle).Children(func() {
 		ui.Text("主人 QQ").Style(h2Style)
-		ui.Text("决定「戳一戳 · 主人」台词；记忆记录器也只记这个号的私聊").Style(smallTxt)
+		ui.Text("决定「戳一戳 · 主人」台词；记忆记录器也只记这个号的私聊").Style(muted)
 		ui.TextInput(a.d.mainQQ).Placeholder("例如 3335338661").Label("主人 QQ")
 		ui.PrimaryButton("保存主人 QQ").OnClick(func() { a.saveMainQQ() })
 		ui.Text("主人称呼").Style(h2Style)
 		ui.TextInput(a.d.mainName).Placeholder("她叫你什么").Label("主人称呼")
 		ui.Button("保存称呼").OnClick(func() { a.saveMainName() })
+	})
+	ui.Box().Style(cardStyle).Children(func() {
+		ui.Text("戳一戳互动").Style(h2Style)
+		ui.Text("被戳就回一句，并且戳回去").Style(muted)
+		ui.Text(func() string { return a.d.pokeStat.Get() }).Style(smallTxt)
+		ui.Row().Style(s.Gap(10)).Children(func() {
+			ui.Text("启用戳一戳").Style(bodyTxt)
+			ui.Switch(a.d.pokeOn, "")
+			ui.Text("被戳时戳回去").Style(bodyTxt)
+			ui.Switch(a.d.pokeBack, "")
+		})
+		ui.TextInput(a.d.pokeCool).Placeholder("3").Label("冷却（秒）")
+		ui.Text("陌生人台词（A 不在好友列表里的人，每行一句）").Style(smallTxt)
+		ui.TextArea(a.d.pokeS).Style(s.Width(s.Fill), s.MinHeight(90))
+		ui.Text("好友台词（B 好友列表里的其他人，每行一句）").Style(smallTxt)
+		ui.TextArea(a.d.pokeF).Style(s.Width(s.Fill), s.MinHeight(90))
+		ui.Text("主人台词（C main-qq.txt 里的那个号，每行一句）").Style(smallTxt)
+		ui.TextArea(a.d.pokeM).Style(s.Width(s.Fill), s.MinHeight(90))
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			ui.PrimaryButton("保存").OnClick(func() { a.doSaveInteract() })
+			ui.Button("刷新").OnClick(func() { a.loadInteract() })
+		})
 	})
 }
 
