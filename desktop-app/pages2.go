@@ -785,10 +785,44 @@ func (a *app) doMusicUpload() {
 
 func (a *app) ttsPage() {
 	ui.Box().Style(cardStyle).Children(func() {
+		ui.Text("语音模型").Style(h2Style)
+		ui.Text(func() string { return a.d.ttsModelMsg.Get() }).Style(smallTxt)
+		ui.Dynamic(func() {
+			cur := a.d.ttsModel.Get()
+			ms := a.d.ttsModels.Get()
+			if len(ms) == 0 {
+				ui.Text("（没有读到语音模型列表，点下方「刷新」）").Style(smallTxt)
+				return
+			}
+			ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+				for _, m := range ms {
+					id := m.ID
+					label := m.Name
+					if id == cur {
+						label = "✓ " + label + "（当前）"
+					}
+					if !m.Available {
+						label += "（不可用）"
+					}
+					if id == cur || !m.Available {
+						ui.Button(label).OnClick(func() { a.switchTTSModel(id) })
+					} else {
+						ui.PrimaryButton(label).OnClick(func() { a.switchTTSModel(id) })
+					}
+				}
+			})
+		})
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			ui.Button("刷新模型状态").OnClick(func() { a.loadTTSModel() })
+		})
+		ui.Text("切换模型会热加载权重（约 5~15 秒）；乐奈模型只支持日语。").Style(smallTxt)
+	})
+	ui.Box().Style(cardStyle).Children(func() {
+		ui.Text("试听合成").Style(h2Style)
 		ui.Text("走本地 9880 合成，不发给任何人").Style(smallTxt)
 		ui.TextArea(a.d.ttsText).Placeholder("输入要试听的台词…").Style(s.Width(s.Fill), s.MinHeight(90))
 		ui.PrimaryButton("合成并试听").OnClick(func() { a.doTTSPreview() })
-		ui.Text("CPU 推理，可能要 10~40 秒；手机扬声器直接放。").Style(smallTxt)
+		ui.Text("CPU 推理，可能要 10~40 秒；合成后直接播放。相同句子命中缓存会很快。").Style(smallTxt)
 	})
 }
 

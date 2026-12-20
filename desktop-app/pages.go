@@ -133,6 +133,41 @@ type pokeCfg struct {
 	} `json:"stats"`
 }
 
+type gaGroup struct {
+	ID   string
+	Name string
+	On   bool
+}
+
+type gaGroupInfo struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type ttsModelItem struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Desc      string `json:"desc"`
+	Available bool   `json:"available"`
+}
+
+type auditItem struct {
+	T      string `json:"t"`
+	Who    string `json:"who"`
+	IP     string `json:"ip"`
+	Action string `json:"action"`
+	Target string `json:"target"`
+	Detail string `json:"detail"`
+	Result string `json:"result"`
+}
+
+type stats7Row struct {
+	Day    string `json:"day"`
+	Msg    int    `json:"msg"`
+	Model  int    `json:"model"`
+	Plugin int    `json:"plugin"`
+}
+
 // data 是各个功能页的状态。
 type data struct {
 	// 操作台
@@ -226,6 +261,35 @@ type data struct {
 	// 音乐入库 / TTS 试听
 	muURL, muTitle, muBand *ui.Signal[string]
 	ttsText                *ui.Signal[string]
+
+	// 群聊主动回复
+	gaEnable *ui.Signal[bool]
+	gaCool   *ui.Signal[string]
+	gaGroups *ui.Signal[[]gaGroup]
+	gaMsg    *ui.Signal[string]
+
+	// 桌宠
+	petStat *ui.Signal[string]
+	petAuto *ui.Signal[bool]
+	petPass *ui.Signal[bool]
+	petMsg  *ui.Signal[string]
+
+	// TTS 语音模型切换
+	ttsModel    *ui.Signal[string]
+	ttsModels   *ui.Signal[[]ttsModelItem]
+	ttsModelMsg *ui.Signal[string]
+
+	// 主人 QQ / 称呼
+	mainQQ   *ui.Signal[string]
+	mainName *ui.Signal[string]
+
+	// 审计 / 开机自启 / NapCat 日志 / 维护
+	audits        *ui.Signal[[]auditItem]
+	stats7        *ui.Signal[[]stats7Row]
+	autoStart     *ui.Signal[bool]
+	autoStartInfo *ui.Signal[string]
+	qqLog         *ui.Signal[[]string]
+	maintMsg      *ui.Signal[string]
 }
 
 func newData() *data {
@@ -284,6 +348,25 @@ func newData() *data {
 
 		muURL: ui.NewSignal(""), muTitle: ui.NewSignal(""), muBand: ui.NewSignal(""),
 		ttsText: ui.NewSignal(""),
+
+		gaEnable: ui.NewSignal(false), gaCool: ui.NewSignal("20"),
+		gaGroups: ui.NewSignalFunc[[]gaGroup](nil, func(a, b []gaGroup) bool { return false }),
+		gaMsg:    ui.NewSignal(""),
+
+		petStat: ui.NewSignal("未启动"), petAuto: ui.NewSignal(false), petPass: ui.NewSignal(false), petMsg: ui.NewSignal(""),
+
+		ttsModel:    ui.NewSignal(""),
+		ttsModels:   ui.NewSignalFunc[[]ttsModelItem](nil, func(a, b []ttsModelItem) bool { return false }),
+		ttsModelMsg: ui.NewSignal(""),
+
+		mainQQ: ui.NewSignal(""), mainName: ui.NewSignal(""),
+
+		audits:        ui.NewSignalFunc[[]auditItem](nil, func(a, b []auditItem) bool { return false }),
+		stats7:        ui.NewSignalFunc[[]stats7Row](nil, func(a, b []stats7Row) bool { return false }),
+		autoStart:     ui.NewSignal(false),
+		autoStartInfo: ui.NewSignal(""),
+		qqLog:         ui.NewSignalFunc[[]string](nil, func(a, b []string) bool { return false }),
+		maintMsg:      ui.NewSignal(""),
 	}
 }
 
@@ -355,6 +438,7 @@ func truncate(s string, n int) string {
 
 var hubItems = []struct{ Key, Title, Desc string }{
 	{"console", "操作台", "以机器人身份发私聊 / 群消息"},
+	{"groupactive", "群聊主动回复", "勾选的群不用 @ 也会回（按群开关 + 冷却）"},
 	{"memory", "记忆库", "每人一本小本子：查看、添加、删除、搜索"},
 	{"know", "人格与知识", "查看 / 编辑人设与知识文件"},
 	{"remind", "提醒", "到点让机器人主动发消息"},
@@ -366,7 +450,11 @@ var hubItems = []struct{ Key, Title, Desc string }{
 	{"usage", "用量统计", "各模型调用次数与 token"},
 	{"chatlog", "对话存档", "用户与机器人的对话记录"},
 	{"searchlog", "搜索记录", "联网搜索 / 天气记录"},
-	{"interact", "戳一戳互动", "开关、冷却与三类台词"},
+	{"interact", "戳一戳互动", "开关、冷却与三类台词；主人 QQ / 称呼"},
+	{"pet", "桌宠", "桌面透明挂件：启动 / 停止 / 开机自启 / 点击穿透"},
+	{"audit", "审计日志", "控制台登录与各项操作记录"},
+	{"maint", "维护", "整理记忆、重建曲库索引、清理缓存"},
+	{"qqlog", "NapCat 日志", "QQ 协议端（NapCat）输出"},
 	{"weather", "天气", "默认地区、常用城市、天气图卡"},
 	{"collab", "群内协作", "两台睦子米同群时只让一台执行"},
 	{"searchsrc", "搜索源", "博查 / Serper / Tavily / Google 的 Key 与测试"},
@@ -435,6 +523,16 @@ func (a *app) openSub(key string) {
 		a.loadSearchProviders()
 	case "gallery":
 		a.loadGalleryLog()
+	case "groupactive":
+		a.loadGroupActive(false)
+	case "pet":
+		a.loadPet()
+	case "audit":
+		a.loadAudit()
+	case "qqlog":
+		a.loadQQLog()
+	case "tts":
+		a.loadTTSModel()
 	}
 }
 
@@ -445,6 +543,7 @@ var subTitles = map[string]string{
 	"interact": "戳一戳互动",
 	"weather":  "天气", "collab": "群内协作", "searchsrc": "搜索源",
 	"gallery": "抓图", "music": "音乐入库", "tts": "TTS 试听",
+	"groupactive": "群聊主动回复", "pet": "桌宠", "audit": "审计日志", "maint": "维护", "qqlog": "NapCat 日志",
 }
 
 func (a *app) subView(key string) {
@@ -491,6 +590,16 @@ func (a *app) subView(key string) {
 		a.musicPage()
 	case "tts":
 		a.ttsPage()
+	case "groupactive":
+		a.groupActivePage()
+	case "pet":
+		a.petPage()
+	case "audit":
+		a.auditPage()
+	case "maint":
+		a.maintPage()
+	case "qqlog":
+		a.qqLogPage()
 	}
 	ui.Text(a.busy).Style(smallTxt)
 }
@@ -1332,6 +1441,16 @@ func (a *app) usagePage() {
 	ui.Button("刷新").OnClick(func() { a.loadUsage() })
 	ui.Dynamic(func() {
 		u := a.d.usage.Get()
+		s7 := a.d.stats7.Get()
+		if len(s7) > 0 {
+			ui.Box().Style(cardStyle).Children(func() {
+				ui.Text("最近 7 天统计").Style(h2Style)
+				for _, row := range s7 {
+					d, m, md, pl := row.Day, row.Msg, row.Model, row.Plugin
+					ui.Text(fmt.Sprintf("%s　消息 %d　模型调用 %d　插件命中 %d", d, m, md, pl)).Style(bodyTxt)
+				}
+			})
+		}
 		ui.Box().Style(cardStyle).Children(func() {
 			ui.Text(fmt.Sprintf("累计调用 %d 次", u.N)).Style(rowTitle)
 			ui.Text(fmt.Sprintf("输入 %d token　输出 %d token", u.In, u.Out)).Style(smallTxt)
@@ -1385,7 +1504,17 @@ func (a *app) loadUsage() {
 			}
 		}
 		c := a.ctx
-		c.Post(func() { a.d.usage.Set(snap) })
+		// 同时拉最近 7 天统计（/api/status 里的 stats7）
+		var st struct {
+			Status struct {
+				Stats7 []stats7Row `json:"stats7"`
+			} `json:"status"`
+		}
+		_ = a.apiGet("/api/status", &st)
+		c.Post(func() {
+			a.d.usage.Set(snap)
+			a.d.stats7.Set(st.Status.Stats7)
+		})
 		return nil
 	})
 }
@@ -1504,6 +1633,15 @@ func (a *app) interactPage() {
 		ui.PrimaryButton("保存").OnClick(func() { a.doSaveInteract() })
 		ui.Button("刷新").OnClick(func() { a.loadInteract() })
 	})
+	ui.Box().Style(cardStyle).Children(func() {
+		ui.Text("主人 QQ").Style(h2Style)
+		ui.Text("决定「戳一戳 · 主人」台词；记忆记录器也只记这个号的私聊").Style(smallTxt)
+		ui.TextInput(a.d.mainQQ).Placeholder("例如 3335338661").Label("主人 QQ")
+		ui.PrimaryButton("保存主人 QQ").OnClick(func() { a.saveMainQQ() })
+		ui.Text("主人称呼").Style(h2Style)
+		ui.TextInput(a.d.mainName).Placeholder("她叫你什么").Label("主人称呼")
+		ui.Button("保存称呼").OnClick(func() { a.saveMainName() })
+	})
 }
 
 func (a *app) loadInteract() {
@@ -1532,6 +1670,68 @@ func (a *app) loadInteract() {
 			a.d.pokeStat.Set(st)
 		})
 		return nil
+	})
+	// 主人 QQ / 称呼（失败不影响戳一戳）
+	a.goLoad(func() error {
+		var q struct {
+			Ok bool   `json:"ok"`
+			QQ string `json:"qq"`
+		}
+		if err := a.apiGet("/api/main-qq", &q); err == nil && q.Ok {
+			a.ctx.Post(func() { a.d.mainQQ.Set(q.QQ) })
+		}
+		return nil
+	})
+	a.goLoad(func() error {
+		var n struct {
+			Ok   bool   `json:"ok"`
+			Name string `json:"name"`
+		}
+		if err := a.apiGet("/api/master-name", &n); err == nil && n.Ok {
+			a.ctx.Post(func() { a.d.mainName.Set(n.Name) })
+		}
+		return nil
+	})
+}
+
+func (a *app) saveMainQQ() {
+	qq := strings.TrimSpace(a.d.mainQQ.Peek())
+	a.runAsync("保存中…", func() (string, error) {
+		var r struct {
+			Ok    bool   `json:"ok"`
+			QQ    string `json:"qq"`
+			Error string `json:"error"`
+		}
+		if err := a.apiPost("/api/main-qq", map[string]any{"qq": qq}, &r); err != nil {
+			return "", err
+		}
+		if !r.Ok {
+			return "", fmt.Errorf("%s", r.Error)
+		}
+		a.ctx.Post(func() { a.d.mainQQ.Set(r.QQ) })
+		if r.QQ == "" {
+			return "已清空主人 QQ", nil
+		}
+		return "已保存主人 QQ：" + r.QQ, nil
+	})
+}
+
+func (a *app) saveMainName() {
+	name := strings.TrimSpace(a.d.mainName.Peek())
+	a.runAsync("保存中…", func() (string, error) {
+		var r struct {
+			Ok    bool   `json:"ok"`
+			Name  string `json:"name"`
+			Error string `json:"error"`
+		}
+		if err := a.apiPost("/api/master-name", map[string]any{"name": name}, &r); err != nil {
+			return "", err
+		}
+		if !r.Ok {
+			return "", fmt.Errorf("%s", r.Error)
+		}
+		a.ctx.Post(func() { a.d.mainName.Set(r.Name) })
+		return "已保存称呼：" + r.Name, nil
 	})
 }
 

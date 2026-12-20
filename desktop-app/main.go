@@ -69,7 +69,7 @@ var bgJPG []byte
 //go:embed resources/icon.png
 var iconPNG []byte
 
-const appVersion = "1.0.4"
+const appVersion = "1.0.5"
 
 var appTray *mygo.Tray
 
@@ -206,6 +206,7 @@ type app struct {
 	stop     chan struct{}
 	qrStamp  float64
 	wasLogin bool
+	autoGot  bool
 }
 
 func newApp() *app {
@@ -384,6 +385,16 @@ func (a *app) settingsPage() {
 				ui.TextInput(a.pwdOld).Password(true).Placeholder("原口令").Label("原口令")
 				ui.TextInput(a.pwdNew).Password(true).Placeholder("新口令（至少 6 位）").Label("新口令")
 				ui.Button("修改口令").OnClick(func() { a.changePassword() })
+			})
+			ui.Box().Style(cardStyle).Children(func() {
+				ui.Text("启动方式").Style(h2Style)
+				ui.Text("登录 Windows 后自动打开睦子米桌面端（写在本用户注册表 Run 项）").Style(muted)
+				ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+					ui.Switch(a.d.autoStart, "开机自动启动睦子米")
+					ui.Button("应用").OnClick(func() { a.applyAutoStart() })
+					ui.Button("刷新").OnClick(func() { a.loadAutoStart() })
+				})
+				ui.Text(func() string { return a.d.autoStartInfo.Get() }).Style(muted)
 			})
 			ui.Box().Style(cardStyle).Children(func() {
 				ui.Text("应用更新").Style(h2Style)
@@ -698,6 +709,10 @@ func (a *app) pollOnce(c *ui.Context, base string, cl *http.Client) {
 	}
 
 	c.Post(func() { a.snap.Set(sn) })
+	if !a.autoGot {
+		a.autoGot = true
+		go a.loadAutoStart()
+	}
 }
 
 func (a *app) postAction(busy, path string, body any) {

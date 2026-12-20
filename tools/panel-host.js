@@ -228,7 +228,12 @@ async function addMusic({ file, filename, title, band }) {
 const RUN_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
 const RUN_NAME = 'MutsumiPanel';
 
-function appExePath() { return path.join(ROOT, 'app', '睦子米.exe'); }
+// 优先 MyGo 原生桌面端（desktop-app\睦子米.exe），旧 WebView2 壳作回退
+function appExePath() {
+  const desk = path.join(ROOT, 'desktop-app', '睦子米.exe');
+  if (fs.existsSync(desk)) return desk;
+  return path.join(ROOT, 'app', '睦子米.exe');
+}
 
 function autostartState() {
   let enabled = false;
