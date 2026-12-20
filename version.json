@@ -1,13 +1,15 @@
 {
     "product": "睦子米",
-    "version": "2.2.4",
-    "build": "2026-12-03",
+    "version": "2.3.0",
+    "build": "2026-12-20",
     "components": {
         "qq-multi-model": "v2.2.0（不再随包）",
         "napcat": "v4.18.42",
         "gateway": "v2.6.0",
-        "installer": "v2.2.4",
-        "plugins": ["image-send", "music-send"]
+        "installer": "v2.3.0",
+        "desktop": "v1.0.0",
+        "mobile": "v0.6.0",
+        "plugins": ["image-send", "music-send", "music-cover"]
     },
-    "notes": "2.2.4：安装包拆分——本地模型单独成 models.zip，安装器按勾选解压；全新安装自动用网关后端（backend.txt 自动写）；Ollama 用安装目录自带版本；whisper 权重随语音包；修空间检查与桌宠/猫娘页面显示"
+    "notes": "2.3.0：新增 RVC 翻唱插件（渡濑结月/青木阳菜双模型）、乐奈（青木阳菜）日语说话模型与 TTS 双模型切换、长文语音逐句发送、天气页默认城市；新增 MyGo 原生桌面端与手机端自动更新、在线小安装器；语音包瘦身约 9GB"
 }
