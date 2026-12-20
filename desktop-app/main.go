@@ -87,7 +87,7 @@ func decodeBG(b []byte) *ui.Bitmap {
 //go:embed resources/icon.png
 var iconPNG []byte
 
-const appVersion = "1.0.7"
+const appVersion = "1.0.8"
 
 var appTray *mygo.Tray
 
@@ -1133,24 +1133,73 @@ func postJSON(cl *http.Client, u string, body any, out any) error {
 	return nil
 }
 
+// panelPort 读取安装目录 panel-data/panel-port.txt（默认 6702）
+func panelPort() int {
+	exe, err := os.Executable()
+	if err != nil {
+		return 6702
+	}
+	dir := filepath.Dir(exe)
+	for i := 0; i < 4; i++ {
+		p := filepath.Join(dir, "panel-data", "panel-port.txt")
+		if b, err := os.ReadFile(p); err == nil {
+			var n int
+			if _, e := fmt.Sscanf(strings.TrimSpace(string(b)), "%d", &n); e == nil && n > 0 {
+				return n
+			}
+		}
+		dir = filepath.Dir(dir)
+	}
+	return 6702
+}
+
+// autoLoginJS 用安装目录里的口令自动登录原控制台（同源 fetch，服务端下 HttpOnly 会话 Cookie）
+func autoLoginJS(pw string) string {
+	q, _ := json.Marshal(pw)
+	return "(function(){try{" +
+		"if(sessionStorage.getItem('mutsumi_auto')==='1')return;" +
+		"var el=document.getElementById('login');" +
+		"if(!el||el.classList.contains('hidden')){sessionStorage.setItem('mutsumi_auto','1');return;}" +
+		"sessionStorage.setItem('mutsumi_auto','1');" +
+		"fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:" + string(q) + "})})" +
+		".then(function(r){return r.json();}).then(function(j){if(j&&j.ok){location.reload();}});" +
+		"}catch(e){}})();"
+}
+
 func main() {
 	mygo.Use(updater.New(updater.Options{Language: "zh-Hans"}))
 	// 自动更新请求（清单/安装包）走带镜像回退的 HTTP 客户端
 	mygo.Updater.SetHTTPClient(&http.Client{Transport: &ghFallbackTransport{base: newGHFallbackTransport()}})
-	a := newApp()
+	a := &app{}
 	mygo.App.WhenReady(func() {
-		a.canNet = true
-		a.loadPrefs()
 		a.ensurePanelHost()
+		// 等面板宿主就绪（最多 12 秒）
+		port := panelPort()
+		addr := fmt.Sprintf("127.0.0.1:%d", port)
+		deadline := time.Now().Add(12 * time.Second)
+		for time.Now().Before(deadline) {
+			if c, err := net.DialTimeout("tcp", addr, 300*time.Millisecond); err == nil {
+				c.Close()
+				break
+			}
+			time.Sleep(250 * time.Millisecond)
+		}
+		// 直接加载原网页控制台（同一套 HTML/CSS/JS）：界面、按钮、功能与原控制台完全相同
 		win := mygo.NewWindow(mygo.WindowOptions{
-			Title:     "睦子米",
-			Width:     1080,
-			Height:    760,
-			MinWidth:  900,
-			MinHeight: 600,
+			Title:     "睦子米 · 控制台",
+			Width:     1280,
+			Height:    880,
+			MinWidth:  1000,
+			MinHeight: 640,
 			StateKey:  "main",
-			Content:   ui.View(a.view),
+			URL:       fmt.Sprintf("http://%s/", addr),
 		})
+		// 自动登录（首次加载时打开登录页则用安装目录口令登录）
+		if pg := win.Page(); pg != nil {
+			pg.OnDOMReady(func() {
+				_, _ = pg.Eval(autoLoginJS(localPanelPassword()))
+			})
+		}
 		// 应用菜单：关于 / 检查更新… / 退出
 		mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
 			{Label: "睦子米", Submenu: []*mygo.MenuItem{
@@ -1159,11 +1208,11 @@ func main() {
 				{Label: "退出", Click: func(item *mygo.MenuItem, w *mygo.Window) { mygo.App.Quit() }},
 			}},
 		}))
-		// 系统托盘：点 × 关窗口后仍可在这里重新打开 / 检查更新 / 退出
+		// 系统托盘：显示窗口 / 检查更新 / 退出
 		tray, terr := mygo.NewTray(mygo.TrayOptions{
 			ID:      "main",
 			Icon:    iconPNG,
-			ToolTip: "睦子米",
+			ToolTip: "睦子米 · 控制台",
 			Menu: mygo.NewMenu([]*mygo.MenuItem{
 				{Label: "显示睦子米", Click: func(item *mygo.MenuItem, w *mygo.Window) { win.Show(); win.Focus() }},
 				updater.MenuItem(),
