@@ -1,4 +1,4 @@
-﻿// 睦子米 电脑端 —— MyGo 原生 UI 客户端（不是网页嵌壳，不依赖浏览器）。
+// 睦子米 电脑端 —— MyGo 原生 UI 客户端（不是网页嵌壳，不依赖浏览器）。
 //
 // 启动后连接本机睦子米控制台（127.0.0.1:6702），用原生界面看状态、启停机器人、
 // QQ 登录二维码、TTS 试听/模型切换、记忆/插件/设置等。
@@ -31,7 +31,6 @@ import (
 	"github.com/egoist/mygo/plugins/updater"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-
 )
 
 // ---------------- 状态 ----------------
@@ -64,12 +63,31 @@ type snap struct {
 //go:embed assets/bg-src.jpg
 var bgJPG []byte
 
+// 与原网页控制台相同的背景图：侧栏 side.jpg，概览 overview.jpg，其它页 other.jpg
+//
+//go:embed assets/bg-overview.jpg
+var bgOverviewJPG []byte
+
+//go:embed assets/bg-other.jpg
+var bgOtherJPG []byte
+
+//go:embed assets/bg-side.jpg
+var bgSideJPG []byte
+
+func decodeBG(b []byte) *ui.Bitmap {
+	bm, err := ui.DecodeBitmap(b)
+	if err != nil {
+		return nil
+	}
+	return bm
+}
+
 // 应用图标（系统托盘用）
 //
 //go:embed resources/icon.png
 var iconPNG []byte
 
-const appVersion = "1.0.6"
+const appVersion = "1.0.7"
 
 var appTray *mygo.Tray
 
@@ -180,24 +198,27 @@ func loadBackground() *ui.Bitmap {
 }
 
 type app struct {
-	host    *ui.Signal[string]
-	pass    *ui.Signal[string]
-	tab     *ui.Signal[int]
-	sub     *ui.Signal[string]
-	page    *ui.Signal[string]
-	snap    *ui.Signal[snap]
-	connErr *ui.Signal[string]
-	busy    *ui.Signal[string]
-	hasQR   *ui.Signal[bool]
-	qr      *ui.Bitmap
-	qrPng   []byte // 最近一次的二维码 PNG，保存到相册时用（锁 a.mu）
-	ctx     *ui.Context
-	bg      *ui.Bitmap
-	bgSrc   *ui.Signal[ui.ImageSource] // 当前背景：默认图或从相册选的图
-	d       *data
-	lanOn   *ui.Signal[bool]
-	pwdOld  *ui.Signal[string]
-	pwdNew  *ui.Signal[string]
+	host       *ui.Signal[string]
+	pass       *ui.Signal[string]
+	tab        *ui.Signal[int]
+	sub        *ui.Signal[string]
+	page       *ui.Signal[string]
+	snap       *ui.Signal[snap]
+	connErr    *ui.Signal[string]
+	busy       *ui.Signal[string]
+	hasQR      *ui.Signal[bool]
+	qr         *ui.Bitmap
+	qrPng      []byte // 最近一次的二维码 PNG，保存到相册时用（锁 a.mu）
+	ctx        *ui.Context
+	bg         *ui.Bitmap
+	bgOverview *ui.Bitmap
+	bgOther    *ui.Bitmap
+	bgSide     *ui.Bitmap
+	bgSrc      *ui.Signal[ui.ImageSource] // 当前背景：默认图或从相册选的图
+	d          *data
+	lanOn      *ui.Signal[bool]
+	pwdOld     *ui.Signal[string]
+	pwdNew     *ui.Signal[string]
 
 	canNet   bool
 	started  bool
@@ -212,22 +233,25 @@ type app struct {
 
 func newApp() *app {
 	a := &app{
-		host:    ui.NewSignal(""),
-		pass:    ui.NewSignal(""),
-		tab:     ui.NewSignal(0),
-		sub:     ui.NewSignal(""),
-		page:    ui.NewSignal("overview"),
-		snap:    ui.NewSignal(snap{}),
-		connErr: ui.NewSignal(""),
-		busy:    ui.NewSignal(""),
-		hasQR:   ui.NewSignal(false),
-		qr:      ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 1, 1))).Pixelated(),
-		bg:      loadBackground(),
-		bgSrc:   ui.NewSignal[ui.ImageSource](nil),
-		d:       newData(),
-		lanOn:   ui.NewSignal(true),
-		pwdOld:  ui.NewSignal(""),
-		pwdNew:  ui.NewSignal(""),
+		host:       ui.NewSignal(""),
+		pass:       ui.NewSignal(""),
+		tab:        ui.NewSignal(0),
+		sub:        ui.NewSignal(""),
+		page:       ui.NewSignal("overview"),
+		snap:       ui.NewSignal(snap{}),
+		connErr:    ui.NewSignal(""),
+		busy:       ui.NewSignal(""),
+		hasQR:      ui.NewSignal(false),
+		qr:         ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 1, 1))).Pixelated(),
+		bg:         loadBackground(),
+		bgOverview: decodeBG(bgOverviewJPG),
+		bgOther:    decodeBG(bgOtherJPG),
+		bgSide:     decodeBG(bgSideJPG),
+		bgSrc:      ui.NewSignal[ui.ImageSource](nil),
+		d:          newData(),
+		lanOn:      ui.NewSignal(true),
+		pwdOld:     ui.NewSignal(""),
+		pwdNew:     ui.NewSignal(""),
 	}
 	if a.bg != nil {
 		a.bgSrc.Set(a.bg)
@@ -236,23 +260,25 @@ func newApp() *app {
 }
 
 var (
-	pageStyle  = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Gap(0))
+	pageStyle = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Gap(0))
 	// 对齐原网页面板：半透明白色玻璃卡片 + 16 圆角 + 细边框
-	cardStyle  = s.Of(s.Width(s.Fill), s.Padding(18, 16), s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.72), s.RGBA(28, 30, 38, 0.78))), s.Radius(16), s.Gap(10), s.BorderWidth(1), s.BorderColor(s.LightDark(s.RGBA(255, 255, 255, 0.85), s.RGBA(255, 255, 255, 0.08))))
-	h2Style    = s.Of(s.FontSize(16), s.FontWeight(s.Bold))
-	bigTitle   = s.Of(s.FontSize(18), s.FontWeight(s.Bold))
-	muted      = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-	good       = s.Of(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(s.Palette.Success))
-	scrollCol  = s.Of(s.Gap(12), s.Padding(0, 0, 24, 0))
+	cardStyle = s.Of(s.Width(s.Fill), s.Padding(16, 18), s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.32), s.RGBA(28, 30, 38, 0.62))), s.Radius(16), s.Gap(10), s.BorderWidth(1), s.BorderColor(s.LightDark(s.RGBA(255, 255, 255, 0.62), s.RGBA(255, 255, 255, 0.1))))
+	h2Style   = s.Of(s.FontSize(15), s.FontWeight(s.Bold))
+	bigTitle  = s.Of(s.FontSize(18), s.FontWeight(s.Bold))
+	muted     = s.Of(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	good      = s.Of(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(s.Palette.Success))
+	scrollCol = s.Of(s.Gap(12), s.Padding(0, 0, 24, 0))
 	// 侧边栏 / 顶部标题栏
-	sideStyle  = s.Of(s.Width(212), s.Height(s.Fill), s.Padding(14, 12), s.Gap(6), s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.82), s.RGBA(22, 24, 31, 0.9))), s.BorderWidth(0, 1, 0, 0), s.BorderColor(s.LightDark(s.RGBA(17, 24, 39, 0.08), s.RGBA(255, 255, 255, 0.08))))
-	brandStyle = s.Of(s.FontSize(15), s.FontWeight(s.Bold))
-	navGroupStyle = s.Of(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.Padding(10, 4, 4, 4))
-	navItemStyle  = s.Of(s.Width(s.Fill), s.Padding(8, 11), s.Radius(11), s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.36), s.RGBA(255, 255, 255, 0.05))))
-	navItemActive = s.Of(s.Background(s.LightDark(s.RGBA(255, 255, 255, 1), s.RGBA(255, 255, 255, 0.14))), s.BorderWidth(1), s.BorderColor(s.LightDark(s.RGBA(107, 138, 253, 0.35), s.RGBA(107, 138, 253, 0.5))))
-	navTxt        = s.Of(s.FontSize(13), s.TextColor(s.Palette.Text))
-	navTxtActive  = s.Of(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(s.LightDark(s.RGBA(107, 138, 253, 1), s.RGBA(150, 176, 255, 1))))
-	topbarStyle   = s.Of(s.Width(s.Fill), s.Padding(16, 2, 10, 2), s.Gap(12), s.Align(s.Center))
+	sideStyle      = s.Of(s.Width(214), s.Height(s.Fill), s.Padding(14, 12), s.Gap(6))
+	sideOverlay    = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.72), s.RGBA(22, 24, 31, 0.88))))
+	mainOverlay    = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.LightDark(s.RGBA(248, 250, 253, 0.54), s.RGBA(16, 16, 20, 0.84))))
+	brandStyle     = s.Of(s.FontSize(15), s.FontWeight(s.Bold))
+	navGroupStyle  = s.Of(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.TextMuted), s.Padding(10, 4, 4, 4))
+	navItemStyle   = s.Of(s.Width(s.Fill), s.Padding(8, 11), s.Radius(11), s.Background(s.LightDark(s.RGBA(255, 255, 255, 0.36), s.RGBA(255, 255, 255, 0.05))))
+	navItemActive  = s.Of(s.Background(s.LightDark(s.RGBA(255, 255, 255, 1), s.RGBA(255, 255, 255, 0.14))), s.BorderWidth(1), s.BorderColor(s.LightDark(s.RGBA(107, 138, 253, 0.35), s.RGBA(107, 138, 253, 0.5))))
+	navTxt         = s.Of(s.FontSize(13), s.TextColor(s.Palette.Text))
+	navTxtActive   = s.Of(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(s.LightDark(s.RGBA(107, 138, 253, 1), s.RGBA(150, 176, 255, 1))))
+	topbarStyle    = s.Of(s.Width(s.Fill), s.Padding(16, 2, 10, 2), s.Gap(12), s.Align(s.Center))
 	pageTitleStyle = s.Of(s.FontSize(17), s.FontWeight(s.Bold))
 )
 
@@ -266,56 +292,75 @@ func (a *app) view() {
 		a.startSession(c, a.host.Peek(), a.pass.Peek())
 	}
 	ui.ZStack().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-		ui.Image(a.bgSrc).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
-		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.LightDark(s.RGBA(238, 241, 247, 0.78), s.RGBA(16, 16, 20, 0.82))))
+		// 背景图与原控制台一致：概览用 overview.jpg，其它页用 other.jpg（fill 铺满）
+		ui.Dynamic(func() {
+			var bm *ui.Bitmap
+			if a.page.Get() == "overview" {
+				bm = a.bgOverview
+			} else {
+				bm = a.bgOther
+			}
+			if bm != nil {
+				ui.Image(bm).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
+			}
+		})
 		ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			// ---- 左侧导航栏（与原控制台一致：概览 / QQ 连接 / 桌宠 + 会话 / 内容 / 系统 分组）----
-			ui.Column().Style(sideStyle).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Padding(2, 6, 10, 6)).Children(func() {
-					ui.Text("睦子米 · 控制台").Style(brandStyle)
-					ui.Show(func() bool {
-						sn := a.snap.Get()
-						return sn.at != "" && sn.err == ""
-					}, func() {
-						ui.Text("● 已连接").Style(s.Of(s.FontSize(11), s.TextColor(s.Palette.Success)))
-					}, func() {
-						ui.Text("○ 未连接").Style(s.Of(s.FontSize(11), s.TextColor(s.Palette.Danger)))
+			// ---- 左侧导航栏：side.jpg + 白色渐变遮罩，叠分组导航 ----
+			ui.ZStack().Style(s.Width(214), s.Height(s.Fill)).Children(func() {
+				if a.bgSide != nil {
+					ui.Image(a.bgSide).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
+				}
+				ui.Box().Style(sideOverlay)
+				ui.Column().Style(sideStyle).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Padding(2, 6, 10, 6)).Children(func() {
+						ui.Text("睦子米 · 控制台").Style(brandStyle)
+						ui.Show(func() bool {
+							sn := a.snap.Get()
+							return sn.at != "" && sn.err == ""
+						}, func() {
+							ui.Text("● 已连接").Style(s.Of(s.FontSize(11), s.TextColor(s.Palette.Success)))
+						}, func() {
+							ui.Text("○ 未连接").Style(s.Of(s.FontSize(11), s.TextColor(s.Palette.Danger)))
+						})
 					})
-				})
-				ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-					ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
-						for _, grp := range panelNav {
-							if grp.Label != "" {
-								ui.Text(grp.Label).Style(navGroupStyle)
-							}
-							for _, it := range grp.Items {
-								key, title := it.Key, it.Title
-								ui.Dynamic(func() {
-									active := a.page.Get() == key
-									st := navItemStyle
-									txt := navTxt
-									if active {
-										st = s.Of(navItemStyle, navItemActive)
-										txt = navTxtActive
-									}
-									ui.Box().Style(st).OnClick(func() { a.goPage(key) }).Children(func() {
-										ui.Text(title).Style(txt)
+					ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+						ui.Column().Style(s.Width(s.Fill), s.Gap(3)).Children(func() {
+							for _, grp := range panelNav {
+								if grp.Label != "" {
+									ui.Text(grp.Label).Style(navGroupStyle)
+								}
+								for _, it := range grp.Items {
+									key, title := it.Key, it.Title
+									ui.Dynamic(func() {
+										active := a.page.Get() == key
+										st := navItemStyle
+										txt := navTxt
+										if active {
+											st = s.Of(navItemStyle, navItemActive)
+											txt = navTxtActive
+										}
+										ui.Box().Style(st).OnClick(func() { a.goPage(key) }).Children(func() {
+											ui.Text(title).Style(txt)
+										})
 									})
-								})
+								}
 							}
-						}
+						})
 					})
+					ui.Text("v" + appVersion).Style(s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted)))
 				})
-				ui.Text("v" + appVersion).Style(s.Of(s.FontSize(11), s.TextColor(s.Palette.TextMuted)))
 			})
-			// ---- 右侧主区域：顶部标题栏 + 当前页面 ----
-			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, 22, 12, 0)).Children(func() {
-				ui.Row().Style(topbarStyle).Children(func() {
-					ui.Text(func() string { return panelPageTitles[a.page.Get()] }).Style(s.Of(pageTitleStyle, s.NoWrap(true), s.Shrink(0)))
-					ui.Box().Style(s.Grow(1))
-					ui.Text(func() string { return a.connLabel() + " · 更新于 " + orDash(a.snap.Get().at) }).Style(s.Of(muted, s.NoWrap(true), s.Shrink(0)))
+			// ---- 右侧主区域：右侧渐变遮罩 + 顶部标题栏 + 当前页面 ----
+			ui.ZStack().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				ui.Box().Style(mainOverlay)
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, 22, 12, 0)).Children(func() {
+					ui.Row().Style(topbarStyle).Children(func() {
+						ui.Text(func() string { return panelPageTitles[a.page.Get()] }).Style(s.Of(pageTitleStyle, s.NoWrap(true), s.Shrink(0)))
+						ui.Box().Style(s.Grow(1))
+						ui.Text(func() string { return a.connLabel() + " · 更新于 " + orDash(a.snap.Get().at) }).Style(s.Of(muted, s.NoWrap(true), s.Shrink(0)))
+					})
+					ui.Dynamic(func() { a.renderPage(a.page.Get()) })
 				})
-				ui.Dynamic(func() { a.renderPage(a.page.Get()) })
 			})
 		})
 	})
@@ -1136,7 +1181,9 @@ func main() {
 
 func localPanelPassword() string {
 	exe, err := os.Executable()
-	if err != nil { return "" }
+	if err != nil {
+		return ""
+	}
 	dir := filepath.Dir(exe)
 	for i := 0; i < 4; i++ {
 		p := filepath.Join(dir, "panel-data", "panel-password.txt")
@@ -1164,13 +1211,17 @@ func (a *app) ensurePanelHost() {
 		return
 	}
 	exe, err := os.Executable()
-	if err != nil { return }
+	if err != nil {
+		return
+	}
 	dir := filepath.Dir(exe)
 	for i := 0; i < 4; i++ {
 		host := filepath.Join(dir, "tools", "panel-host.js")
 		if _, err := os.Stat(host); err == nil {
 			node := filepath.Join(dir, "NapCat", "node.exe")
-			if _, err := os.Stat(node); err != nil { node = "node.exe" }
+			if _, err := os.Stat(node); err != nil {
+				node = "node.exe"
+			}
 			cmd := exec.Command(node, filepath.Join("tools", "panel-host.js"))
 			cmd.Dir = dir
 			tryHideWindow(cmd)

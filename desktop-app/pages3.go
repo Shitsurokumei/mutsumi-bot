@@ -13,38 +13,40 @@ import (
 // ---------------- 群聊主动回复（按群开关） ----------------
 
 func (a *app) groupActivePage() {
-	ui.Text("勾选的群不用 @ 也会回；受冷却秒数限制，防止刷屏。未勾选任何群时等于关闭。").Style(smallTxt)
-	ui.Row().Style(s.Gap(10)).Children(func() {
-		ui.Text("开启群聊主动回复").Style(bodyTxt)
-		ui.Switch(a.d.gaEnable, "")
-	})
-	ui.TextInput(a.d.gaCool).Placeholder("20").Label("冷却秒数")
-	ui.Row().Style(s.Gap(8)).Children(func() {
-		ui.PrimaryButton("保存").OnClick(func() { a.saveGroupActive() })
-		ui.Button("刷新群列表").OnClick(func() { a.loadGroupActive(true) })
-	})
-	ui.Text(func() string { return a.d.gaMsg.Get() }).Style(muted)
-	ui.Text("群列表（点击切换勾选）").Style(rowTitle)
-	ui.Dynamic(func() {
-		gs := a.d.gaGroups.Get()
-		if len(gs) == 0 {
-			ui.Text("（没有群列表：QQ 未登录时拿不到；登录后点「刷新群列表」）").Style(smallTxt)
-			return
-		}
-		for _, g := range gs {
-			id, name, on := g.ID, g.Name, g.On
-			label := "未选"
-			if on {
-				label = "✓ 已选"
+	ui.Box().Style(cardStyle).Children(func() {
+		h2("群聊主动回复", "勾选的群不用 @ 也会回")
+		ui.Row().Style(s.Gap(10)).Children(func() {
+			ui.Text("开启群聊主动回复").Style(bodyTxt)
+			ui.Switch(a.d.gaEnable, "")
+		})
+		ui.TextInput(a.d.gaCool).Placeholder("20").Label("冷却秒数")
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			ui.PrimaryButton("保存").OnClick(func() { a.saveGroupActive() })
+			ui.Button("刷新群列表").OnClick(func() { a.loadGroupActive(true) })
+		})
+		ui.Text(func() string { return a.d.gaMsg.Get() }).Style(muted)
+		ui.Text("群列表（点击切换勾选）").Style(rowTitle)
+		ui.Dynamic(func() {
+			gs := a.d.gaGroups.Get()
+			if len(gs) == 0 {
+				ui.Text("（没有群列表：QQ 未登录时拿不到；登录后点「刷新群列表」）").Style(smallTxt)
+				return
 			}
-			ui.Box().Style(rowStyle).OnClick(func() { a.toggleGroup(id) }).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
-					ui.Text(label).Style(rowTitle)
-					ui.Text(name).Style(bodyTxt)
-					ui.Text(id).Style(smallTxt)
+			for _, g := range gs {
+				id, name, on := g.ID, g.Name, g.On
+				label := "未选"
+				if on {
+					label = "✓ 已选"
+				}
+				ui.Box().Style(rowStyle).OnClick(func() { a.toggleGroup(id) }).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
+						ui.Text(label).Style(rowTitle)
+						ui.Text(name).Style(bodyTxt)
+						ui.Text(id).Style(smallTxt)
+					})
 				})
-			})
-		}
+			}
+		})
 	})
 }
 
@@ -164,12 +166,16 @@ func (a *app) saveGroupActive() {
 
 func (a *app) petPage() {
 	ui.Box().Style(cardStyle).Children(func() {
-		ui.Text("桌宠状态").Style(h2Style)
-		ui.Text(func() string { return a.d.petStat.Get() }).Style(bodyTxt)
+		h2("桌宠", "透明窗口，常驻桌面，不占托盘")
+		ui.Text(func() string { return "当前状态：" + a.d.petStat.Get() }).Style(bodyTxt)
 		ui.Text("两种桌宠二选一：睦子米（150×220，只露上半身）或猫娘（320×560，全身）。切换前先停止。").Style(smallTxt)
 		ui.Row().Style(s.Gap(8)).Children(func() {
-			ui.PrimaryButton("启动睦子米桌宠").OnClick(func() { a.petAction("/api/pet/start", map[string]any{"model": "mutsumi"}, "正在启动睦子米桌宠…") })
-			ui.PrimaryButton("启动猫娘桌宠").OnClick(func() { a.petAction("/api/pet/start", map[string]any{"model": "nizima"}, "正在启动猫娘桌宠…") })
+			ui.PrimaryButton("启动睦子米桌宠").OnClick(func() {
+				a.petAction("/api/pet/start", map[string]any{"model": "mutsumi"}, "正在启动睦子米桌宠…")
+			})
+			ui.PrimaryButton("启动猫娘桌宠").OnClick(func() {
+				a.petAction("/api/pet/start", map[string]any{"model": "nizima"}, "正在启动猫娘桌宠…")
+			})
 			ui.Button("停止桌宠").OnClick(func() { a.petAction("/api/pet/stop", map[string]any{}, "正在停止桌宠…") })
 			ui.Button("刷新").OnClick(func() { a.loadPet() })
 		})
@@ -271,7 +277,9 @@ func (a *app) savePetOptions() {
 		if !r.Ok {
 			return "", fmt.Errorf("点击穿透：%s", r.Error)
 		}
-		a.ctx.Post(func() { a.d.petMsg.Set("已保存：" + map[bool]string{true: "开机自启开", false: "开机自关"}[auto]) })
+		a.ctx.Post(func() {
+			a.d.petMsg.Set("已保存：" + map[bool]string{true: "开机自启开", false: "开机自关"}[auto])
+		})
 		a.loadPet()
 		return "桌宠选项已保存", nil
 	})
@@ -340,40 +348,41 @@ func fmtAuditTime(t string) string {
 }
 
 func (a *app) auditPage() {
-	ui.Row().Style(s.Gap(8)).Children(func() {
+	ui.Box().Style(cardStyle).Children(func() {
+		h2("审计", "")
 		ui.Button("刷新").OnClick(func() { a.loadAudit() })
-	})
-	ui.Dynamic(func() {
-		items := a.d.audits.Get()
-		if len(items) == 0 {
-			ui.Text("还没有审计记录").Style(smallTxt)
-			return
-		}
-		for _, it := range items {
-			t, act, target, detail, result, ip := fmtAuditTime(it.T), it.Action, it.Target, it.Detail, it.Result, it.IP
-			ui.Box().Style(rowStyle).Children(func() {
-				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.Text(t).Style(smallTxt)
-					ui.Text(act).Style(rowTitle)
-					if result != "" {
-						ui.Text(result).Style(smallTxt)
+		ui.Dynamic(func() {
+			items := a.d.audits.Get()
+			if len(items) == 0 {
+				ui.Text("还没有审计记录").Style(smallTxt)
+				return
+			}
+			for _, it := range items {
+				t, act, target, detail, result, ip := fmtAuditTime(it.T), it.Action, it.Target, it.Detail, it.Result, it.IP
+				ui.Box().Style(rowStyle).Children(func() {
+					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Text(t).Style(smallTxt)
+						ui.Text(act).Style(rowTitle)
+						if result != "" {
+							ui.Text(result).Style(smallTxt)
+						}
+						if ip != "" {
+							ui.Text(ip).Style(smallTxt)
+						}
+					})
+					line := target
+					if detail != "" {
+						if line != "" {
+							line += " · "
+						}
+						line += truncate(detail, 120)
 					}
-					if ip != "" {
-						ui.Text(ip).Style(smallTxt)
+					if line != "" {
+						ui.Text(line).Style(smallTxt)
 					}
 				})
-				line := target
-				if detail != "" {
-					if line != "" {
-						line += " · "
-					}
-					line += truncate(detail, 120)
-				}
-				if line != "" {
-					ui.Text(line).Style(smallTxt)
-				}
-			})
-		}
+			}
+		})
 	})
 }
 

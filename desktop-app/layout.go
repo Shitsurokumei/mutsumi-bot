@@ -1,8 +1,8 @@
 package main
 
 import (
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/plugins/updater"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -95,6 +95,24 @@ func (a *app) enterPage(key string) {
 	}
 }
 
+// h2 面板标题 + 灰色说明（与原网页面板 h2 > span.muted 一致）
+func h2(title, desc string) {
+	ui.Row().Style(s.Gap(8), s.Wrap(true), s.Align(s.Center)).Children(func() {
+		ui.Text(title).Style(h2Style)
+		if desc != "" {
+			ui.Text(desc).Style(muted)
+		}
+	})
+}
+
+// pageCard 用一个原控制台风格的玻璃面板包住页面内容
+func pageCard(title, desc string, fn func()) {
+	ui.Box().Style(cardStyle).Children(func() {
+		h2(title, desc)
+		fn()
+	})
+}
+
 // scrollPage 给原本依赖外层滚动的页面统一套上滚动容器
 func (a *app) scrollPage(fn func()) {
 	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
@@ -112,19 +130,28 @@ func (a *app) renderPage(key string) {
 	case "pet":
 		a.scrollPage(func() { a.petPage() })
 	case "console":
-		a.scrollPage(func() { a.consolePage(); a.maintToolsCard() })
+		a.scrollPage(func() { a.consolePage() })
 	case "search":
-		a.scrollPage(func() { a.searchlogPage(); a.searchSrcPage() })
+		a.scrollPage(func() {
+			pageCard("搜索记录", "", func() { a.searchlogPage() })
+			a.searchSrcPage()
+		})
 	case "chat":
-		a.scrollPage(func() { a.chatlogPage() })
+		a.scrollPage(func() { pageCard("对话存档", "", func() { a.chatlogPage() }) })
 	case "memory":
-		a.scrollPage(func() { a.memoryPage() })
+		a.scrollPage(func() {
+			pageCard("记忆库", "每人一份「小本子」，回复时会参考；改动立即生效", func() { a.memoryPage() })
+		})
 	case "know":
-		a.scrollPage(func() { a.knowPage() })
+		a.scrollPage(func() {
+			pageCard("人格与知识", "保存后下一条消息就生效，旧版本自动备份", func() { a.knowPage() })
+		})
 	case "remind":
-		a.scrollPage(func() { a.remindPage() })
+		a.scrollPage(func() {
+			pageCard("提醒", "到点由网关主动发消息（需机器人运行）", func() { a.remindPage() })
+		})
 	case "plugins":
-		a.scrollPage(func() { a.pluginsPage() })
+		a.scrollPage(func() { pageCard("插件", "", func() { a.pluginsPage() }) })
 	case "media":
 		a.scrollPage(func() { a.galleryPage(); a.musicPage() })
 	case "interact":
@@ -134,16 +161,21 @@ func (a *app) renderPage(key string) {
 	case "settings":
 		a.scrollPage(func() { a.settingsPane() })
 	case "logs":
-		a.scrollPage(func() { a.logsPage() })
+		a.scrollPage(func() { pageCard("实时日志", "", func() { a.logsPage() }) })
 	case "collab":
 		a.scrollPage(func() { a.collabPage() })
 	case "weather":
 		a.scrollPage(func() { a.weatherPage() })
 	case "stats":
-		a.scrollPage(func() { a.usagePage(); a.auditPage() })
+		a.scrollPage(func() { a.statsPane() })
 	case "diag":
 		a.scrollPage(func() { a.diagPage(); a.ttsPage() })
 	}
+}
+
+// statsPane 对应网页「统计 / 用量」：最近 7 天统计 → 审计 → 用量与花费
+func (a *app) statsPane() {
+	a.usagePage()
 }
 
 // maintToolsCard 操作台底部的维护按钮（对应网页操作台里的清缓存 / 重建索引）

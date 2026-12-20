@@ -608,6 +608,7 @@ func (a *app) subView(key string) {
 
 func (a *app) consolePage() {
 	ui.Box().Style(cardStyle).Children(func() {
+		h2("操作台", "调试用，会真的发出消息")
 		ui.Tabs(a.d.opKind, "私聊", "群聊")
 		ui.TextInput(a.d.opTarget).Placeholder("QQ 号 / 群号，例如 3335338661").Label("目标")
 		ui.TextInput(a.d.opText).Placeholder("要发出去的话").Label("内容")
@@ -636,8 +637,16 @@ func (a *app) consolePage() {
 				return "已发送", nil
 			})
 		})
+		ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+			ui.Button("清 TTS 缓存").OnClick(func() { a.maintAction("cache", "tts", "正在清理 TTS 缓存…") })
+			ui.Button("清搜索图缓存").OnClick(func() { a.maintAction("cache", "search-img", "正在清理搜索图像存…") })
+			ui.Button("清歌曲 silk").OnClick(func() { a.maintAction("cache", "music-silk", "正在清理歌曲 silk 缓存…") })
+			ui.Button("重建曲库索引").OnClick(func() { a.maintAction("index", "", "正在重建曲库索引…") })
+			ui.Button("整理记忆").OnClick(func() { a.maintAction("ingest", "", "正在整理记忆…") })
+		})
+		ui.Text(func() string { return a.d.maintMsg.Get() }).Style(muted)
 	})
-	ui.Text("调试用：会以机器人身份真的发出消息，需要 QQ 已接入。").Style(smallTxt)
+	ui.Text("调试用：会以机器人身份真的发出消息，需要 QQ 已接入。").Style(muted)
 }
 
 // ---------------- 记忆库 ----------------
@@ -1095,31 +1104,34 @@ func (a *app) modelsPage() {
 		editID := a.d.provEditID.Get()
 		relays := a.d.relays.Get()
 		ui.Box().Style(cardStyle).Children(func() {
-			ui.Text("当前模型").Style(rowTitle)
+			h2("当前模型", "切换后下一条消息就生效")
 			ui.Text("私聊：" + orDash(pd.Current)).Style(bodyTxt)
 			ui.Text("群聊：" + orDash(pd.GroupModel)).Style(bodyTxt)
 			ui.Button("刷新").OnClick(func() { a.loadProviders() })
 		})
-		for _, pv := range pd.Providers {
-			p := pv
-			ui.Box().Style(rowStyle).Children(func() {
-				ui.Text(p.Label).Style(rowTitle)
-				key := "未配置 Key"
-				if p.Local {
-					key = "本地"
-				} else if p.HasKey {
-					key = "Key " + p.KeyTail
-				}
-				ui.Text(key + "　" + orDash(p.Base)).Style(smallTxt)
-				if len(p.Models) == 0 {
-					ui.Text("没有可用模型").Style(smallTxt)
-				}
-				for _, m := range p.Models {
-					modelID := m
-					ui.Button(modelID).OnClick(func() { a.switchModel(p.ID, modelID) })
-				}
-			})
-		}
+		ui.Box().Style(cardStyle).Children(func() {
+			h2("API 服务", "填 Key → 保存 → 测试 → 切换")
+			for _, pv := range pd.Providers {
+				p := pv
+				ui.Box().Style(rowStyle).Children(func() {
+					ui.Text(p.Label).Style(rowTitle)
+					key := "未配置 Key"
+					if p.Local {
+						key = "本地"
+					} else if p.HasKey {
+						key = "Key " + p.KeyTail
+					}
+					ui.Text(key + "　" + orDash(p.Base)).Style(smallTxt)
+					if len(p.Models) == 0 {
+						ui.Text("没有可用模型").Style(smallTxt)
+					}
+					for _, m := range p.Models {
+						modelID := m
+						ui.Button(modelID).OnClick(func() { a.switchModel(p.ID, modelID) })
+					}
+				})
+			}
+		})
 		a.provExtras(pd, editID, relays)
 	})
 }
@@ -1172,6 +1184,7 @@ func (a *app) switchModel(id, model string) {
 
 func (a *app) paramsPage() {
 	ui.Box().Style(cardStyle).Children(func() {
+		h2("运行参数", "覆盖 config.yaml，立即生效")
 		ui.TextInput(a.d.pChars).Placeholder("250").Label("回复字数上限")
 		ui.TextInput(a.d.pCool).Placeholder("1.5").Label("冷却秒数")
 		ui.TextInput(a.d.pHist).Placeholder("15").Label("历史轮数")
@@ -1180,7 +1193,7 @@ func (a *app) paramsPage() {
 		ui.TextInput(a.d.pGroup).Placeholder("mutsumi-9b").Label("群聊模型")
 		ui.PrimaryButton("保存").OnClick(func() { a.doSaveParams() })
 	})
-	ui.Text("保存后立即生效（覆盖 config.yaml 的这几个值）。").Style(smallTxt)
+	ui.Text("保存后立即生效（覆盖 config.yaml 的这几个值）。").Style(muted)
 }
 
 func (a *app) loadParams() {
@@ -1316,6 +1329,7 @@ func (a *app) diagPage() {
 	ui.Dynamic(func() {
 		dg := a.d.diag.Get()
 		ui.Box().Style(cardStyle).Children(func() {
+			h2("诊断", "")
 			ui.Text("端口").Style(rowTitle)
 			for _, k := range diagOrder {
 				state := "未响应"
@@ -1451,20 +1465,24 @@ func (a *app) usagePage() {
 				}
 			})
 		}
+		// 审计（原控制台统计页顺序：7 天统计 → 审计 → 用量与花费）
+		a.auditPage()
 		ui.Box().Style(cardStyle).Children(func() {
-			ui.Text(fmt.Sprintf("累计调用 %d 次", u.N)).Style(rowTitle)
-			ui.Text(fmt.Sprintf("输入 %d token　输出 %d token", u.In, u.Out)).Style(smallTxt)
+			ui.Text("用量与花费").Style(h2Style)
+			ui.Text(fmt.Sprintf("累计调用 %d 次", u.N)).Style(bodyTxt)
+			ui.Text(fmt.Sprintf("输入 %d token　输出 %d token", u.In, u.Out)).Style(muted)
+			if len(u.Rows) == 0 {
+				ui.Text("还没有用量记录").Style(smallTxt)
+				return
+			}
+			for _, row := range u.Rows {
+				r := row
+				ui.Box().Style(rowStyle).Children(func() {
+					ui.Text(r.Name).Style(rowTitle)
+					ui.Text(fmt.Sprintf("%d 次　输入 %d　输出 %d", r.N, r.In, r.Out)).Style(muted)
+				})
+			}
 		})
-		if len(u.Rows) == 0 {
-			ui.Text("还没有用量记录").Style(smallTxt)
-			return
-		}
-		for _, r := range u.Rows {
-			ui.Box().Style(rowStyle).Children(func() {
-				ui.Text(r.Name).Style(rowTitle)
-				ui.Text(fmt.Sprintf("%d 次　输入 %d　输出 %d", r.N, r.In, r.Out)).Style(smallTxt)
-			})
-		}
 	})
 }
 

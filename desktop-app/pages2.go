@@ -217,11 +217,11 @@ func (a *app) weatherPage() {
 		cities := a.d.wxCities.Get()
 		pv := a.d.wxPreview.Get()
 		ui.Box().Style(cardStyle).Children(func() {
-			ui.Text("当前默认地区").Style(rowTitle)
+			h2("默认天气地区", "群里没说城市时，用这里")
 			ui.Text(orDash(label)).Style(bodyTxt)
 		})
 		ui.Box().Style(cardStyle).Children(func() {
-			ui.Text("搜地区（中国到区县，日本到市区町村）").Style(rowTitle)
+			h2("搜地区", "中国到区县，日本到市区町村")
 			ui.Tabs(a.d.wxCountry, "中国", "日本")
 			ui.TextInput(a.d.wxQuery).Placeholder("例如：余杭 / 新宿 / 西湖").Label("关键词")
 			ui.Row().Style(s.Gap(8)).Children(func() {
@@ -237,7 +237,7 @@ func (a *app) weatherPage() {
 			}
 		})
 		ui.Box().Style(cardStyle).Children(func() {
-			ui.Text("常用城市（点一下设为默认）").Style(rowTitle)
+			h2("常用城市", "点一下设为默认，× 删除；最多 12 个")
 			if len(cities) == 0 {
 				ui.Text("还没有常用城市").Style(smallTxt)
 			}
@@ -252,7 +252,7 @@ func (a *app) weatherPage() {
 			ui.Button("添加").OnClick(func() { a.addCity() })
 		})
 		ui.Box().Style(cardStyle).Children(func() {
-			ui.Text("显示").Style(rowTitle)
+			h2("天气图卡", "查询时发天气图卡")
 			ui.Switch(a.d.wxCard, "查询时发天气图卡")
 			ui.Row().Style(s.Gap(8)).Children(func() {
 				ui.PrimaryButton("保存图卡开关").OnClick(func() { a.saveWeatherCard() })
@@ -450,6 +450,7 @@ func (a *app) previewWeather() {
 
 func (a *app) collabPage() {
 	ui.Box().Style(cardStyle).Children(func() {
+		h2("群内多机器人协作", "两台睦子米同群时，同一条指令只让一台执行")
 		ui.Switch(a.d.clOn, "启用协作（同群多台睦子米只让一台执行）")
 		ui.TextInput(a.d.clPeers).Placeholder("对端 QQ 号，逗号分隔，最多 5 个").Label("对端 QQ")
 		ui.TextInput(a.d.clJit).Placeholder("120").Label("随机延迟 jitterMs")
@@ -526,7 +527,7 @@ func (a *app) saveCollab() {
 
 func (a *app) searchSrcPage() {
 	ui.Box().Style(cardStyle).Children(func() {
-		ui.Text("搜索 API 源的 Key（配了的优先用，没配就抓取保底）").Style(smallTxt)
+		h2("搜索源", "配了 key 的 API 源优先，抓取源保底")
 		ui.TextInput(a.d.spBocha).Placeholder("留空或已配置").Label("博查 bocha")
 		ui.TextInput(a.d.spSerper).Placeholder("留空或已配置").Label("Serper")
 		ui.TextInput(a.d.spTavily).Placeholder("留空或已配置").Label("Tavily")
@@ -636,6 +637,7 @@ func (a *app) testSearch() {
 
 func (a *app) galleryPage() {
 	ui.Box().Style(cardStyle).Children(func() {
+		h2("抓图", "网页图集 → 表情包 / 素材库")
 		ui.TextInput(a.d.glURL).Placeholder("B 站动态 / 图集页链接（http 开头）").Label("网页链接")
 		ui.Tabs(a.d.glOut, "存到表情包", "存到素材库")
 		ui.TextInput(a.d.glName).Placeholder("图集名（可选）").Label("图集名")
@@ -705,12 +707,13 @@ func (a *app) startGallery() {
 // 音乐入库：手机没法选本地文件，改成「填一个音频链接」，App 下载后上传给电脑入库。
 func (a *app) musicPage() {
 	ui.Box().Style(cardStyle).Children(func() {
+		h2("音乐入库", "上传 → 转 mp3 + silk → 进曲库")
 		ui.TextInput(a.d.muURL).Placeholder("http(s) 音频直链（mp3/m4a/flac/wav）").Label("音频链接")
 		ui.TextInput(a.d.muTitle).Placeholder("留空＝用文件名").Label("曲名")
 		ui.TextInput(a.d.muBand).Placeholder("例如 MyGO!!!!!").Label("乐队（可选）")
 		ui.PrimaryButton("下载并入库").OnClick(func() { a.doMusicUpload() })
 	})
-	ui.Text("流程：App 下载这个链接 → 上传到电脑 → 电脑转 mp3 + silk → 进曲库。电脑端会显示可发歌曲。").Style(smallTxt)
+	ui.Text("流程：App 下载这个链接 → 上传到电脑 → 电脑转 mp3 + silk → 进曲库。电脑端会显示可发歌曲。").Style(muted)
 }
 
 func (a *app) doMusicUpload() {
@@ -785,16 +788,12 @@ func (a *app) doMusicUpload() {
 
 func (a *app) ttsPage() {
 	ui.Box().Style(cardStyle).Children(func() {
-		ui.Text("语音模型").Style(h2Style)
-		ui.Text(func() string { return a.d.ttsModelMsg.Get() }).Style(smallTxt)
-		ui.Dynamic(func() {
-			cur := a.d.ttsModel.Get()
-			ms := a.d.ttsModels.Get()
-			if len(ms) == 0 {
-				ui.Text("（没有读到语音模型列表，点下方「刷新」）").Style(smallTxt)
-				return
-			}
-			ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+		h2("TTS 试听", "走本地 9880 合成，不发给任何人")
+		ui.Row().Style(s.Gap(8), s.Wrap(true), s.Align(s.Center)).Children(func() {
+			ui.Text("语音模型").Style(muted)
+			ui.Dynamic(func() {
+				cur := a.d.ttsModel.Get()
+				ms := a.d.ttsModels.Get()
 				for _, m := range ms {
 					id := m.ID
 					label := m.Name
@@ -811,18 +810,12 @@ func (a *app) ttsPage() {
 					}
 				}
 			})
+			ui.Button("刷新").OnClick(func() { a.loadTTSModel() })
 		})
-		ui.Row().Style(s.Gap(8)).Children(func() {
-			ui.Button("刷新模型状态").OnClick(func() { a.loadTTSModel() })
-		})
-		ui.Text("切换模型会热加载权重（约 5~15 秒）；乐奈模型只支持日语。").Style(smallTxt)
-	})
-	ui.Box().Style(cardStyle).Children(func() {
-		ui.Text("试听合成").Style(h2Style)
-		ui.Text("走本地 9880 合成，不发给任何人").Style(smallTxt)
+		ui.Text(func() string { return a.d.ttsModelMsg.Get() }).Style(muted)
 		ui.TextArea(a.d.ttsText).Placeholder("输入要试听的台词…").Style(s.Width(s.Fill), s.MinHeight(90))
-		ui.PrimaryButton("合成并试听").OnClick(func() { a.doTTSPreview() })
-		ui.Text("CPU 推理，可能要 10~40 秒；合成后直接播放。相同句子命中缓存会很快。").Style(smallTxt)
+		ui.PrimaryButton("合成试听").OnClick(func() { a.doTTSPreview() })
+		ui.Text("CPU 推理，可能要 10~40 秒；相同句子命中缓存会很快。乐奈模型只支持日语。").Style(muted)
 	})
 }
 
