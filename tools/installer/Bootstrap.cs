@@ -42,6 +42,10 @@ static class Bootstrap
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         workDir = AppDomain.CurrentDomain.BaseDirectory;
+        // 不让 .NET 缓存失败的 DNS 结果：github 域名解析会轮换到不可达 IP，每次重试重新解析
+        ServicePointManager.DnsRefreshTimeout = 0;
+        // .NET Framework 默认可能只开 TLS 1.0，GitHub 要求 TLS 1.2+
+        ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)768 | SecurityProtocolType.Tls;
         BuildUi();
         form.Shown += delegate { Thread t = new Thread(Work); t.IsBackground = true; t.Start(); };
         Application.Run(form);
@@ -130,26 +134,28 @@ static class Bootstrap
     static Dictionary<string, string> DownloadSmall(string url, int timeoutMs)
     {
         Exception last = null;
-        foreach (string pre in MirrorPrefixes)
+        // 只走直连（镜像前缀不适用于 api.github.com）；本机 github 域名的 DNS 会在多个 IP 间轮换，
+        // 部分 IP 不可达，单次超时后重试（配合 DnsRefreshTimeout=0 重新解析）即可命中可用 IP
+        for (int attempt = 0; attempt < 6; attempt++)
         {
             try
             {
-                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(pre + url);
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
                 req.Timeout = timeoutMs; req.ReadWriteTimeout = timeoutMs;
                 req.UserAgent = "MutsumiInstaller/1.0"; req.AllowAutoRedirect = true;
                 using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
                 using (Stream s = resp.GetResponseStream())
                 using (StreamReader r = new StreamReader(s, Encoding.UTF8))
-                    return new Dictionary<string, string> { { "prefix", pre }, { "text", r.ReadToEnd() } };
+                    return new Dictionary<string, string> { { "prefix", "" }, { "text", r.ReadToEnd() } };
             }
-            catch (Exception e) { last = e; }
+            catch (Exception e) { last = e; Thread.Sleep(600); }
         }
         throw new Exception("下载失败：" + (last != null ? last.Message : "未知错误"));
     }
 
     static Dictionary<string, object> FindRelease()
     {
-        Dictionary<string, string> got = DownloadSmall(ApiUrl, 15000);
+        Dictionary<string, string> got = DownloadSmall(ApiUrl, 10000);
         JavaScriptSerializer js = new JavaScriptSerializer();
         js.MaxJsonLength = 8 * 1024 * 1024;
         object[] rels = js.DeserializeObject(got["text"]) as object[];
@@ -314,14 +320,34 @@ static class Bootstrap
                 Log("下载 " + n + "…");
                 bool ok = false;
                 Exception last = null;
-                foreach (int mi in order)
+                // 每卷最多两轮（每轮遍历测速排序后的镜像）；先下到临时文件，成功再追加，避免失败重试时写坏目标文件
+                for (int round = 0; round < 2 && !ok; round++)
                 {
-                    try
+                    foreach (int mi in order)
                     {
-                        DownloadOne(MirrorPrefixes[mi] + url, output, true);
-                        ok = true; break;
+                        try
+                        {
+                            using (FileStream tmp = new FileStream(partFile, FileMode.Create, FileAccess.Write))
+                            {
+                                DownloadOne(MirrorPrefixes[mi] + url, tmp, true);
+                            }
+                            using (FileStream src = File.OpenRead(partFile))
+                            {
+                                byte[] cbuf = new byte[65536];
+                                int cn;
+                                while ((cn = src.Read(cbuf, 0, cbuf.Length)) > 0) output.Write(cbuf, 0, cn);
+                            }
+                            try { File.Delete(partFile); } catch (Exception) { }
+                            ok = true; break;
+                        }
+                        catch (Exception e)
+                        {
+                            last = e;
+                            try { File.Delete(partFile); } catch (Exception) { }
+                            Log("  镜像 " + MirrorNames[mi] + " 失败，换下一个：" + e.Message);
+                        }
                     }
-                    catch (Exception e) { last = e; Log("  镜像 " + MirrorNames[mi] + " 失败，换下一个：" + e.Message); }
+                    if (!ok && round == 0) Log("  本轮全部镜像失败，" + n + " 重试一次…");
                 }
                 if (!ok) throw new Exception("下载 " + n + " 失败：" + (last != null ? last.Message : "未知错误"));
             }
@@ -368,17 +394,21 @@ static class Bootstrap
     static void DownloadUrlWithMirrors(string url, string dest)
     {
         Exception last = null;
-        foreach (string pre in MirrorPrefixes)
+        for (int round = 0; round < 3; round++)
         {
-            try
+            foreach (string pre in MirrorPrefixes)
             {
-                using (FileStream fs = new FileStream(dest, FileMode.Create, FileAccess.Write))
+                try
                 {
-                    DownloadOne(pre + url, fs, false);
+                    using (FileStream fs = new FileStream(dest, FileMode.Create, FileAccess.Write))
+                    {
+                        DownloadOne(pre + url, fs, false);
+                    }
+                    return;
                 }
-                return;
+                catch (Exception e) { last = e; }
             }
-            catch (Exception e) { last = e; }
+            Thread.Sleep(700);
         }
         throw new Exception("下载失败：" + (last != null ? last.Message : "未知错误"));
     }
