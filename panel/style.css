@@ -390,6 +390,26 @@ body[data-page]:not([data-page="overview"])::before {
   background-image: url("/bg/other.jpg");
   opacity: .9;
 }
+/* 各页面专属背景（从 QQ 连接开始 19 页，按页面顺序一张） */
+body[data-page="qq"]:not([data-page="overview"])::before { background-image: url("/bg/pg-qq.jpg"); }
+body[data-page="pet"]:not([data-page="overview"])::before { background-image: url("/bg/pg-pet.jpg"); }
+body[data-page="console"]:not([data-page="overview"])::before { background-image: url("/bg/pg-console.jpg"); }
+body[data-page="search"]:not([data-page="overview"])::before { background-image: url("/bg/pg-search.jpg"); }
+body[data-page="chat"]:not([data-page="overview"])::before { background-image: url("/bg/pg-chat.jpg"); }
+body[data-page="memory"]:not([data-page="overview"])::before { background-image: url("/bg/pg-memory.jpg"); }
+body[data-page="know"]:not([data-page="overview"])::before { background-image: url("/bg/pg-know.jpg"); }
+body[data-page="remind"]:not([data-page="overview"])::before { background-image: url("/bg/pg-remind.jpg"); }
+body[data-page="plugins"]:not([data-page="overview"])::before { background-image: url("/bg/pg-plugins.jpg"); }
+body[data-page="media"]:not([data-page="overview"])::before { background-image: url("/bg/pg-media.jpg"); }
+body[data-page="interact"]:not([data-page="overview"])::before { background-image: url("/bg/pg-interact.jpg"); }
+body[data-page="api"]:not([data-page="overview"])::before { background-image: url("/bg/pg-api.jpg"); }
+body[data-page="settings"]:not([data-page="overview"])::before { background-image: url("/bg/pg-settings.jpg"); }
+body[data-page="logs"]:not([data-page="overview"])::before { background-image: url("/bg/pg-logs.jpg"); }
+body[data-page="collab"]:not([data-page="overview"])::before { background-image: url("/bg/pg-collab.jpg"); }
+body[data-page="weather"]:not([data-page="overview"])::before { background-image: url("/bg/pg-weather.jpg"); }
+body[data-page="stats"]:not([data-page="overview"])::before { background-image: url("/bg/pg-stats.jpg"); }
+body[data-page="tts"]:not([data-page="overview"])::before { background-image: url("/bg/pg-tts.jpg"); }
+body[data-page="diag"]:not([data-page="overview"])::before { background-image: url("/bg/pg-diag.jpg"); }
 body::after {
   background: linear-gradient(180deg, rgba(248, 250, 253, .42) 0%, rgba(248, 250, 253, .56) 55%, rgba(248, 250, 253, .66) 100%);
   opacity: 0; transition: opacity .35s ease;
