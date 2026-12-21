@@ -69,7 +69,6 @@ tools/live2d/pylib/
 # Electron 桌宠依赖（二进制 250MB，不入库）
 pet-electron/node_modules/
 
-panel/pet/model_nizima/
 # Python 字节码
 __pycache__/
 *.pyc

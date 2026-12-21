@@ -11,7 +11,6 @@
   var q = new URLSearchParams(location.search);
   var MODEL_URL = q.get('model') || 'model/model.model3.json';
   var UPPER = q.get('upper') !== '0';
-  var IS_NIZIMA = MODEL_URL.indexOf('model_nizima') >= 0;
   var ZOOM = Number(q.get('zoom') || 1);
   // ↑↓ 调缩放、←→ 调垂直偏移；值存 localStorage，刷新不丢
   var UP_SCALE = Number(localStorage.getItem('pet_up_scale') || 0) || 3.0;
@@ -136,15 +135,6 @@
         var H = app.renderer.height / app.renderer.resolution;
         var mh = model.internalModel.height || model.height || 1000;
         var mw = model.internalModel.width || model.width || 1000;
-        if (IS_NIZIMA) {
-          hideWatermark();
-          // 实测校准：按角色高度取景，放大 1.43 倍，底部下移 29%
-          var scn = (H * 0.92 / mh) * 1.43 * ZOOM;
-          model.scale.set(scn);
-          model.anchor.set(0.5, 1);
-          model.position.set(W * 0.5, H * 1.29);
-          return;
-        }
         var scale = UPPER ? (H * UP_SCALE / mh) : (H * 0.92 / mh);
         scale *= ZOOM;
         model.scale.set(scale);
@@ -173,8 +163,6 @@
       });
 
       // 只保留常服：隐藏只使用第二张图集的部件（舞台服）
-      // 仅适用于睦子米模型；其它模型（如猫娘 4 图集）不能套这个规则，否则会把身体隐藏掉
-      if (MODEL_URL.indexOf('model_nizima') < 0) {
       try {
         var dd = model.internalModel.coreModel._model.drawables;
         var stat = {};
@@ -190,69 +178,10 @@
           }
         });
       } catch (e) { console.warn('隐藏舞台服部件失败', e); }
-      }
 
       // ---- 参数驱动：呼吸 / 眨眼 / 轻微摆动 ----
       var core = model.internalModel.coreModel;
-      if (IS_NIZIMA) {
-        // Param28=1 时水印隐藏（=0 才是显示）
-        try { core.setParameterValueById('Param28', 1); } catch (e) {}
-      }
 
-      // ---- 与控制台模型页同步（猫娘）----
-      var isNizima = MODEL_URL.indexOf('model_nizima') >= 0;
-      var syncOn = [], syncParams = {}, syncUpdated = 0, syncManifest = null, syncExpCache = {};
-      function syncLoadExp(id) {
-        if (syncExpCache[id] || !syncManifest || !syncManifest.expressions) return;
-        var meta = null;
-        for (var i = 0; i < syncManifest.expressions.length; i++) {
-          if (syncManifest.expressions[i].id === id) { meta = syncManifest.expressions[i]; break; }
-        }
-        if (!meta) return;
-        fetch('/pet/model_nizima/' + meta.file).then(function (r) { return r.json(); })
-          .then(function (j) { syncExpCache[id] = j; }).catch(function () {});
-      }
-      function syncApply() {
-        if (!isNizima) return;
-        // 水印：Param28=0 显示、=1 隐藏；面板里的「水印」开关语义改成“显示”
-        try { core.setParameterValueById('Param28', syncOn.indexOf('Watermark') >= 0 ? 0 : 1); } catch (e) {}
-        for (var id in syncParams) { try { core.setParameterValueById(id, syncParams[id]); } catch (e) {} }
-        syncOn.forEach(function (id) {
-          if (id === 'Watermark') return;
-          var exp = syncExpCache[id];
-          if (!exp) { syncLoadExp(id); return; }
-          (exp.Parameters || []).forEach(function (p) {
-            try {
-              var v = Number(p.Value) || 0;
-              if (p.Blend === 'Add' && core.addParameterValueById) core.addParameterValueById(p.Id, v);
-              else core.setParameterValueById(p.Id, v);
-            } catch (e) {}
-          });
-        });
-      }
-      function syncPoll() {
-        if (!isNizima) return;
-        fetch('/api/nizima/state').then(function (r) { return r.json(); }).then(function (st) {
-          if (!st || st.updated === syncUpdated) return;
-          syncUpdated = st.updated || 0;
-          syncOn = st.on || [];
-          syncParams = st.params || {};
-          syncOn.forEach(syncLoadExp);
-        }).catch(function () {});
-      }
-      if (isNizima) {
-        fetch('/pet/model_nizima/ui.json').then(function (r) { return r.json(); })
-          .then(function (m) { syncManifest = m; syncOn.forEach(syncLoadExp); }).catch(function () {});
-        // 先读默认参数，再开始轮询实时状态
-        fetch('/api/nizima/default').then(function (r) { return r.json(); }).then(function (st) {
-          if (st && st.updated) { syncUpdated = st.updated; syncOn = st.on || []; syncParams = st.params || {}; syncOn.forEach(syncLoadExp); }
-        }).catch(function () {});
-        syncPoll();
-        setInterval(syncPoll, 900);
-        var imSync = model.internalModel;
-        var origSync = imSync.update.bind(imSync);
-        imSync.update = function (dt, now) { origSync(dt, now); hideWatermark(); syncApply(); };
-      }
       var t0 = performance.now();
       var nextBlink = t0 + 2200 + Math.random() * 2500;
       var blinkStart = 0;
@@ -336,8 +265,6 @@
       });
 
       window.addEventListener('dblclick', function () {
-        // 猫娘模型不响应双击开控制台（按你的要求）
-        if (MODEL_URL.indexOf('model_nizima') >= 0) return;
         if (window.petAPI && window.petAPI.openConsole) window.petAPI.openConsole();
       });
 

@@ -1884,7 +1884,7 @@ async function loadPetStatus() {
   try {
     const j = await fetch('/api/pet/status').then(r => r.json());
     const d = (j && j.data) || {};
-    $('#petState').textContent = d.running ? ('运行中（' + (d.model === 'nizima' ? '猫娘' : '睦子米') + '，PID ' + d.pid + '）') : '未启动';
+    $('#petState').textContent = d.running ? ('运行中（睦子米，PID ' + d.pid + '）') : '未启动';
   } catch (e) { $('#petState').textContent = '读取失败：' + e.message; }
   try {
     const a = await fetch('/api/pet/autostart').then(r => r.json());
@@ -1902,7 +1902,7 @@ async function petStart(model) {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: model || 'mutsumi' }),
     }).then(r => r.json());
     if (!j.ok) throw new Error(j.error || '启动失败');
-    toast(j.data && j.data.msg ? j.data.msg : ('桌宠已启动（' + (model === 'nizima' ? '猫娘' : '睦子米') + '）'), 'ok');
+    toast(j.data && j.data.msg ? j.data.msg : '桌宠已启动（睦子米）', 'ok');
     setTimeout(loadPetStatus, 1200);
   } catch (e) { toast('启动失败：' + e.message, 'bad'); }
 }
@@ -1965,7 +1965,6 @@ async function savePassword() {
 }
 
 if ($('#petStart')) $('#petStart').addEventListener('click', (e) => withBusy(e.currentTarget, () => petStart('mutsumi')));
-if ($('#petStartNizima')) $('#petStartNizima').addEventListener('click', (e) => withBusy(e.currentTarget, () => petStart('nizima')));
 if ($('#petStop')) $('#petStop').addEventListener('click', (e) => withBusy(e.currentTarget, petStop));
 if ($('#petReload')) $('#petReload').addEventListener('click', (e) => withBusy(e.currentTarget, loadPetStatus));
 if ($('#petAuto')) $('#petAuto').addEventListener('change', (e) => setPetAuto(e.currentTarget.checked));
@@ -2125,11 +2124,4 @@ $('#jsonCancel').addEventListener('click', () => $('#jsonDlg').close());
   } catch (e) { showLogin(); }
 })();
 
-// 分发版不带猫娘模型：隐藏「启动猫娘桌宠」按钮，避免空窗口
-if (location.hash === '#nizima') location.hash = '#pet';
-fetch('/api/nizima/state').then((r) => r.json()).then((st) => {
-  if (st && st.available) return;
-  const b = document.getElementById('petStartNizima');
-  if (b) b.style.display = 'none';
-}).catch(() => {});
 

@@ -84,13 +84,8 @@ function snap() {
 
 function createWindow() {
   const pos = loadPos();
-  currentModel = pos.model === 'nizima' ? 'nizima' : 'mutsumi';
-  // 分发版不带猫娘模型：找不到模型文件就退回睦子米，避免白窗
-  if (currentModel === 'nizima' && !fs.existsSync(path.join(ROOT, 'panel', 'pet', 'model_nizima', 'model3.json'))) {
-    currentModel = 'mutsumi';
-    log('nizima model missing, fallback to mutsumi');
-  }
-  if (currentModel === 'nizima') { WIN_W = 320; WIN_H = 560; } else { WIN_W = 150; WIN_H = 220; }
+  currentModel = 'mutsumi';
+  WIN_W = 150; WIN_H = 220;
   const wa = screen.getPrimaryDisplay().workArea;
   const w = WIN_W, h = WIN_H;
   const x = Math.max(wa.x, Math.min(pos.x == null ? wa.x + wa.width - w - 30 : pos.x, wa.x + wa.width - w));
@@ -108,9 +103,8 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false },
   });
   win.setAlwaysOnTop(true, 'screen-saver');
-  const modelPath = currentModel === 'nizima' ? 'model_nizima/model3.json' : 'model/model.model3.json';
-  const url = PET_URL + (PET_URL.indexOf('?') >= 0 ? '&' : '?') + 'model=' + encodeURIComponent(modelPath) +
-    (currentModel === 'nizima' ? '&upper=0' : '');
+  const modelPath = 'model/model.model3.json';
+  const url = PET_URL + (PET_URL.indexOf('?') >= 0 ? '&' : '?') + 'model=' + encodeURIComponent(modelPath);
   win.loadURL(url);
   // 上次的点击穿透状态也恢复
   clickThrough = !!pos.clickThrough;

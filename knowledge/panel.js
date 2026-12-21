@@ -207,26 +207,6 @@ function start(opts = {}) {
         return sendJson(res, 200, { ok: true }, { 'Set-Cookie': 'mp_session=; Path=/; Max-Age=0' });
       }
 
-      // ---- 本机桌宠免登录：猫娘模型状态 / 默认参数（仅 127.0.0.1）----
-      if ((p === '/api/nizima/state' || p === '/api/nizima/default') && (ip === '127.0.0.1' || ip === '::1')) {
-        const file = path.join(ROOT, 'panel-data', p.endsWith('/default') ? 'nizima-default.json' : 'nizima-state.json');
-        const nizimaReady = fs.existsSync(path.join(ROOT, 'panel', 'pet', 'model_nizima', 'model3.json'));
-        if (req.method === 'GET') {
-          let st = { on: [], params: {}, updated: 0 };
-          try { st = JSON.parse(fs.readFileSync(file, 'utf8')) || st; } catch (e) {}
-          st.available = nizimaReady;
-          return sendJson(res, 200, st);
-        }
-        if (req.method === 'POST') {
-          const b = await readBody(req);
-          const st = { on: Array.isArray(b.on) ? b.on.filter(x => typeof x === 'string').slice(0, 64) : [], params: {}, updated: Date.now() };
-          if (b.params && typeof b.params === 'object') {
-            for (const k of Object.keys(b.params)) { const v = Number(b.params[k]); if (isFinite(v)) st.params[k] = v; }
-          }
-          try { fs.writeFileSync(file, JSON.stringify(st), 'utf8'); } catch (e) {}
-          return sendJson(res, 200, { ok: true, updated: st.updated });
-        }
-      }
 
       // ---- 以下都要登录 ----
       const user = currentUser(req);
@@ -527,33 +507,6 @@ function start(opts = {}) {
         return sendJson(res, 200, { ok: true, on: !!b.on });
       }
 
-      // ---- 猫娘模型状态（控制台模型页 ↔ 桌宠）----
-      if (p === '/api/nizima/state') {
-        const file = path.join(ROOT, 'panel-data', 'nizima-state.json');
-        if (req.method === 'GET') {
-          let st = { on: [], params: {}, updated: 0 };
-          try { st = JSON.parse(fs.readFileSync(file, 'utf8')) || st; } catch (e) {}
-          // 猫娘模型是版权素材，分发版不带；没有模型目录时前端要隐藏相关页面
-          st.available = fs.existsSync(path.join(ROOT, 'panel', 'pet', 'model_nizima', 'model3.json'));
-          return sendJson(res, 200, st);
-        }
-        if (req.method === 'POST') {
-          const b = await readBody(req);
-          const st = {
-            on: Array.isArray(b.on) ? b.on.filter(x => typeof x === 'string').slice(0, 64) : [],
-            params: {},
-            updated: Date.now(),
-          };
-          if (b.params && typeof b.params === 'object') {
-            for (const k of Object.keys(b.params)) {
-              const v = Number(b.params[k]);
-              if (isFinite(v)) st.params[k] = v;
-            }
-          }
-          try { fs.writeFileSync(file, JSON.stringify(st), 'utf8'); } catch (e) {}
-          return sendJson(res, 200, { ok: true, updated: st.updated });
-        }
-      }
 
       // ---- 失败归因（搜索 / 搜歌 / TTS / 模型）----
       if (p === '/api/faults') {

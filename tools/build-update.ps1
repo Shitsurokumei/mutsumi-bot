@@ -44,7 +44,7 @@ function AddDir($abs, $prefix, $exclude = '') {
 # ---- 程序代码（覆盖安装目录里的同名文件；素材库不动，2.1.0 已有）----
 foreach ($d in 'knowledge', 'plugins', 'panel', 'app', 'node_modules') {
   $ex = if ($d -eq 'app') { '\\app\\(_build|pet-data|EBWebView|panel-data|logs)\\' }
-        elseif ($d -eq 'panel') { '\\panel\\pet\\model(_nizima)?\\' }
+        elseif ($d -eq 'panel') { '\\panel\\pet\\model\\' }
         else { '' }
   AddDir (Join-Path $src $d) ('更新文件/' + $d) $ex
 }

@@ -105,7 +105,7 @@ function AddDir($absDir, $entryPrefix, $component, $excludePattern = '') {
 # 各目录排除项：版权素材（Live2D）与运行时缓存绝不进包
 $CORE_EXCLUDE = @{
   tools = '\\tools\\(_历史|ffmpeg|live2d)\\|\\(check-package\.ps1|_download-[^\\]*)$'
-  panel = '\\panel\\pet\\model(_nizima)?\\'
+  panel = '\\panel\\pet\\model\\'
   app   = '\\app\\(_build|pet-data|EBWebView|panel-data|logs)\\'
 }
 foreach ($dir in 'knowledge','plugins','tools','panel','app','node_modules','若叶睦头像') {

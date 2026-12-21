@@ -168,13 +168,10 @@ func (a *app) petPage() {
 	ui.Box().Style(cardStyle).Children(func() {
 		h2("桌宠", "透明窗口，常驻桌面，不占托盘")
 		ui.Text(func() string { return "当前状态：" + a.d.petStat.Get() }).Style(bodyTxt)
-		ui.Text("两种桌宠二选一：睦子米（150×220，只露上半身）或猫娘（320×560，全身）。切换前先停止。").Style(smallTxt)
+		ui.Text("睦子米桌宠（150×220，只露上半身）。").Style(smallTxt)
 		ui.Row().Style(s.Gap(8)).Children(func() {
 			ui.PrimaryButton("启动睦子米桌宠").OnClick(func() {
 				a.petAction("/api/pet/start", map[string]any{"model": "mutsumi"}, "正在启动睦子米桌宠…")
-			})
-			ui.PrimaryButton("启动猫娘桌宠").OnClick(func() {
-				a.petAction("/api/pet/start", map[string]any{"model": "nizima"}, "正在启动猫娘桌宠…")
 			})
 			ui.Button("停止桌宠").OnClick(func() { a.petAction("/api/pet/stop", map[string]any{}, "正在停止桌宠…") })
 			ui.Button("刷新").OnClick(func() { a.loadPet() })
@@ -208,11 +205,7 @@ func (a *app) loadPet() {
 		stat := "未启动"
 		if err := a.apiGet("/api/pet/status", &st); err == nil && st.Ok {
 			if st.Data.Running {
-				m := "睦子米"
-				if st.Data.Model == "nizima" {
-					m = "猫娘"
-				}
-				stat = fmt.Sprintf("运行中（%s，PID %d）", m, st.Data.PID)
+				stat = fmt.Sprintf("运行中（睦子米，PID %d）", st.Data.PID)
 			}
 		} else if err != nil {
 			return err

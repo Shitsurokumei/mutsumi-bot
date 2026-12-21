@@ -624,9 +624,7 @@ const actions = {
     try { pid = Number(fs.readFileSync(path.join(ROOT, 'panel-data', 'pet.pid'), 'utf8').trim()); } catch (e) {}
     let alive = false;
     if (pid) { try { process.kill(pid, 0); alive = true; } catch (e) { alive = false; } }
-    let model = 'mutsumi';
-    try { const j = JSON.parse(fs.readFileSync(path.join(ROOT, 'panel-data', 'pet.json'), 'utf8')); if (j.model === 'nizima') model = 'nizima'; } catch (e) {}
-    return { running: alive, pid, model };
+    return { running: alive, pid, model: 'mutsumi' };
   },
   async petStart(model) {
     const st = await actions.petStatus();
@@ -634,7 +632,7 @@ const actions = {
     const cfgPath = path.join(ROOT, 'panel-data', 'pet.json');
     let cfg = {};
     try { cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) || {}; } catch (e) {}
-    cfg.model = model === 'nizima' ? 'nizima' : 'mutsumi';
+    cfg.model = 'mutsumi';
     try { fs.mkdirSync(path.dirname(cfgPath), { recursive: true }); fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), 'utf8'); } catch (e) {}
     const appDir = path.join(ROOT, 'pet-electron');
     const exe = path.join(appDir, 'node_modules', 'electron', 'dist', 'electron.exe');
