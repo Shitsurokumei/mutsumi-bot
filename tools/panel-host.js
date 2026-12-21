@@ -558,6 +558,48 @@ const actions = {
   async clearCache(a) { return (await gw('POST', '/action', { op: 'clearCache', args: a })).result; },
   async rebuildIndex() { return (await gw('POST', '/action', { op: 'rebuildIndex', args: {} })).result; },
 
+  // ---- 检测版本 ----
+  async versionInfo() {
+    let v = {};
+    try { v = JSON.parse(fs.readFileSync(path.join(ROOT, 'version.json'), 'utf8')) || {}; } catch (e) { v = {}; }
+    return v;
+  },
+  async versionCheck() {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 12000);
+    let rels = [];
+    try {
+      const r = await fetch('https://api.github.com/repos/Shitsurokumei/mutsumi-bot/releases?per_page=50', {
+        signal: ctl.signal, headers: { 'User-Agent': 'mutsumi-panel', 'Accept': 'application/vnd.github+json' },
+      });
+      if (!r.ok) throw new Error('GitHub HTTP ' + r.status);
+      rels = await r.json();
+    } catch (e) {
+      throw new Error(e.name === 'AbortError' ? 'GitHub 请求超时（网络不可用？）' : ('GitHub 请求失败：' + e.message));
+    } finally { clearTimeout(timer); }
+    if (!Array.isArray(rels)) rels = [];
+    const local = await actions.versionInfo();
+    const comp = (local && local.components) || {};
+    const defs = [
+      { key: 'installer', label: '安装包（控制台/机器人）', prefix: 'installer-v', cur: comp.installer || (local.version ? ('v' + local.version) : '') },
+      { key: 'desktop', label: '桌面端', prefix: 'desktop-v', cur: comp.desktop || '' },
+      { key: 'mobile', label: '手机端', prefix: 'mobile-v', cur: comp.mobile || '' },
+    ];
+    const nums = s => String(s || '').replace(/^v/i, '').split(/[.\-+]/).map(x => parseInt(x, 10) || 0);
+    const cmp = (a, b) => { const A = nums(a), B = nums(b); for (let i = 0; i < Math.max(A.length, B.length); i++) { const d = (A[i] || 0) - (B[i] || 0); if (d) return d; } return 0; };
+    const items = defs.map(d => {
+      const cand = rels.filter(r => r && !r.draft && !r.prerelease && typeof r.tag_name === 'string' && r.tag_name.startsWith(d.prefix));
+      cand.sort((a, b) => cmp(b.tag_name.slice(d.prefix.length), a.tag_name.slice(d.prefix.length)));
+      const top = cand[0];
+      if (!top) return { key: d.key, label: d.label, current: d.cur || '—', latest: '—', tag: '', state: 'none', publishedAt: '', url: '' };
+      const latestV = 'v' + top.tag_name.slice(d.prefix.length);
+      let state = 'unknown';
+      if (d.cur) state = cmp(latestV, d.cur) > 0 ? 'newer' : 'latest';
+      return { key: d.key, label: d.label, current: d.cur || '—', latest: latestV, tag: top.tag_name, state, publishedAt: top.published_at || top.created_at || '', url: top.html_url || '' };
+    });
+    return { items, checkedAt: new Date().toISOString() };
+  },
+
   async qqState() { return await qqStateImpl(); },
   async fixQQ(a) { return await fixQQImpl(a || {}); },
   async qqRefresh() { return (await gw('POST', '/qq/refresh', {}, 9000)).state; },

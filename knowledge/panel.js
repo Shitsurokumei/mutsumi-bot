@@ -1045,6 +1045,16 @@ function start(opts = {}) {
         } catch (e) { return sendJson(res, 400, { ok: false, error: e.message }); }
       }
 
+      // ---- 检测版本 ----
+      if (p === '/api/version') {
+        try { return sendJson(res, 200, { ok: true, data: await actions.versionInfo() }); }
+        catch (e) { return sendJson(res, 200, { ok: false, error: e.message }); }
+      }
+      if (p === '/api/version/check') {
+        try { return sendJson(res, 200, { ok: true, data: await actions.versionCheck() }); }
+        catch (e) { return sendJson(res, 200, { ok: false, error: e.message }); }
+      }
+
       if (p === '/api/audit') {
         return sendJson(res, 200, { ok: true, items: store.readAudit(200) });
       }

@@ -103,6 +103,7 @@ function showPage(id) {
     if (id === 'interact') loadInteraction();
     if (id === 'stats') loadUsage();
     if (id === 'tts') loadTtsModel();
+    if (id === 'version') loadVersion();
   }
 }
 function initNav() {
@@ -2116,6 +2117,58 @@ $('#opCacheSilk').addEventListener('click', () => opCache('music-silk', '歌曲 
 $('#opIndex').addEventListener('click', opIndex);
 $('#jsonSave').addEventListener('click', saveJson);
 $('#jsonCancel').addEventListener('click', () => $('#jsonDlg').close());
+
+// ---------------- 检测版本 ----------------
+const VER_LABELS = { desktop: '桌面端', mobile: '手机端', installer: '安装包', gateway: '知识网关', napcat: 'NapCat（QQ 协议端）', 'qq-multi-model': '旧版机器人' };
+function verRow(local, latest) {
+  const st = latest.state;
+  let badge = '—';
+  if (st === 'latest') badge = '<span class="v ok">已是最新</span>';
+  else if (st === 'newer') badge = '<span class="v warn">有新版本</span>';
+  else if (st === 'none') badge = '仓库无记录';
+  else if (st === 'unknown') badge = '—';
+  const time = latest.publishedAt ? new Date(latest.publishedAt).toLocaleString() : '—';
+  const link = latest.url ? `<a href="${escapeHtml(latest.url)}" target="_blank" rel="noopener">打开发布页</a>` : '—';
+  return `<tr><td>${escapeHtml(local)}</td><td>${escapeHtml(latest.current || '—')}</td><td>${escapeHtml(latest.latest || '—')}</td><td>${badge}</td><td>${escapeHtml(time)}</td><td>${link}</td></tr>`;
+}
+async function loadVersion() {
+  const msg = $('#verMsg');
+  try {
+    const j = await fetch('/api/version').then(r => r.json());
+    if (!j.ok) throw new Error(j.error || '读取失败');
+    const d = j.data || {};
+    $('#verBuild').textContent = (d.product || '睦子米') + ' · 构建于 ' + (d.build || '—');
+    const comp = d.components || {};
+    const rows = [['程序版本', d.version || '—']];
+    for (const k of ['desktop', 'mobile', 'installer', 'gateway', 'napcat', 'qq-multi-model']) {
+      if (comp[k]) rows.push([VER_LABELS[k] || k, String(comp[k])]);
+    }
+    if (Array.isArray(comp.plugins)) rows.push(['插件', comp.plugins.join('、')]);
+    $('#verLocal').querySelector('tbody').innerHTML = rows.map(([a, b]) => `<tr><td>${escapeHtml(a)}</td><td>${escapeHtml(b)}</td></tr>`).join('');
+    try { localStorage.setItem('mutsumi_ver_cache', JSON.stringify({ items: rows })); } catch (e) {}
+  } catch (e) {
+    if (msg) msg.textContent = '读取当前版本失败：' + e.message;
+  }
+}
+async function checkVersion() {
+  const msg = $('#verMsg');
+  const tbody = $('#verLatest').querySelector('tbody');
+  if (msg) msg.textContent = '正在查询 GitHub Releases…';
+  try {
+    const j = await fetch('/api/version/check').then(r => r.json());
+    if (!j.ok) throw new Error(j.error || '检查失败');
+    const d = j.data || {};
+    const items = d.items || [];
+    tbody.innerHTML = items.map(it => verRow(it.label, it)).join('');
+    const newer = items.filter(it => it.state === 'newer');
+    if (msg) msg.textContent = newer.length ? ('发现 ' + newer.length + ' 项有新版本') : ('检查完成：全部已是最新（' + new Date(d.checkedAt).toLocaleTimeString() + '）');
+    if (msg) msg.className = 'muted small';
+  } catch (e) {
+    if (msg) msg.textContent = '检查失败：' + e.message;
+    if (tbody && !tbody.innerHTML) tbody.innerHTML = '';
+  }
+}
+if ($('#verCheck')) $('#verCheck').addEventListener('click', (e) => withBusy(e.currentTarget, checkVersion));
 
 (async () => {
   initNav();

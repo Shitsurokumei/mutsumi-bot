@@ -115,6 +115,10 @@
         <svg viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg>
         诊断
       </button>
+      <button class="nav-item" data-group="system" data-page="version" data-title="检测版本">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v.5M12 11v5.5"/></svg>
+        检测版本
+      </button>
     </nav>
     <div class="side-foot">
       <span class="muted small">拖动导航项可调整顺序</span>
@@ -548,6 +552,29 @@
           <thead><tr><th>时间</th><th>类型</th><th>对象</th><th>原因</th><th>耗时</th></tr></thead>
           <tbody></tbody>
         </table>
+      </section>
+    </section>
+
+    <!-- 检测版本 -->
+    <section class="page" id="page-version">
+      <section class="panel">
+        <h2>当前版本 <span class="muted small" id="verBuild"></span></h2>
+        <table id="verLocal">
+          <thead><tr><th>组件</th><th>版本</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </section>
+      <section class="panel">
+        <h2>最新版本 <span class="muted small">检测 GitHub Releases（installer-v* / desktop-v* / mobile-v*）</span></h2>
+        <div class="toolbar wrap">
+          <button id="verCheck" class="primary">检测最新版本</button>
+          <span id="verMsg" class="muted small"></span>
+        </div>
+        <table id="verLatest">
+          <thead><tr><th>项目</th><th>当前版本</th><th>最新版本</th><th>状态</th><th>发布时间</th><th>发布页</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p class="muted small">只统计正式 Release（不含草稿与预发布）；需要联网访问 api.github.com。</p>
       </section>
     </section>
 

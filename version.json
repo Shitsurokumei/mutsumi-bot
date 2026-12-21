@@ -1,13 +1,13 @@
 {
     "product": "睦子米",
     "version": "2.3.0",
-    "build": "2026-12-20",
+    "build": "2026-12-21",
     "components": {
         "qq-multi-model": "v2.2.0（不再随包）",
         "napcat": "v4.18.42",
         "gateway": "v2.6.0",
         "installer": "v2.3.0",
-        "desktop": "v1.0.0",
+        "desktop": "v1.0.10",
         "mobile": "v0.6.0",
         "plugins": ["image-send", "music-send", "music-cover"]
     },

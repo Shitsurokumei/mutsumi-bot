@@ -87,7 +87,7 @@ func decodeBG(b []byte) *ui.Bitmap {
 //go:embed resources/icon.png
 var iconPNG []byte
 
-const appVersion = "1.0.9"
+const appVersion = "1.0.10"
 
 var appTray *mygo.Tray
 
@@ -1187,11 +1187,11 @@ func main() {
 		// 直接加载原网页控制台（同一套 HTML/CSS/JS）：界面、按钮、功能与原控制台完全相同
 		win := mygo.NewWindow(mygo.WindowOptions{
 			Title:     "睦子米 · 控制台",
-			Width:     1280,
-			Height:    880,
-			MinWidth:  1000,
-			MinHeight: 640,
-			StateKey:  "main",
+			Width:     1600,
+			Height:    920,
+			MinWidth:  1100,
+			MinHeight: 700,
+			StateKey:  "main2",
 			URL:       fmt.Sprintf("http://%s/", addr),
 		})
 		// 自动登录（首次加载时打开登录页则用安装目录口令登录）
