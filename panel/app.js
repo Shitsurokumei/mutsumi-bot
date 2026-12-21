@@ -102,6 +102,7 @@ function showPage(id) {
     if (id === 'pet') loadPetStatus();
     if (id === 'interact') loadInteraction();
     if (id === 'stats') loadUsage();
+    if (id === 'tts') loadTtsModel();
   }
 }
 function initNav() {

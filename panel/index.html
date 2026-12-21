@@ -107,6 +107,10 @@
         <svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
         统计 / 用量
       </button>
+      <button class="nav-item" data-group="system" data-page="tts" data-title="语音试听">
+        <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M16 9a4 4 0 0 1 0 6"/><path d="M18.5 6.5a8 8 0 0 1 0 11"/></svg>
+        语音试听
+      </button>
       <button class="nav-item" data-group="system" data-page="diag" data-title="诊断">
         <svg viewBox="0 0 24 24"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg>
         诊断
@@ -493,6 +497,32 @@
       </section>
     </section>
 
+    <!-- 语音试听 -->
+    <section class="page" id="page-tts">
+      <section class="panel">
+        <h2>语音模型 <span class="muted small">切换后下一条语音即生效（热加载权重约 5~15 秒）</span></h2>
+        <div class="toolbar wrap">
+          <label class="muted small">当前模型</label>
+          <select id="ttsModel" style="min-width:180px">
+            <option value="mutsumi">睦模型</option>
+            <option value="rana">乐奈模型（青木阳菜）</option>
+          </select>
+          <button id="ttsModelApply" class="primary">切换模型</button>
+          <span id="ttsModelMsg" class="muted small"></span>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>试听合成 <span class="muted small">走本地 9880 合成，不发给任何人</span></h2>
+        <div class="toolbar wrap">
+          <input id="ttsText" placeholder="输入要合成的话（最多 120 字）" style="flex:1 1 220px">
+          <button id="ttsGo" class="primary">合成试听</button>
+          <span id="ttsMsg" class="muted small"></span>
+        </div>
+        <audio id="ttsAudio" controls class="hidden" style="width:100%;margin-top:12px"></audio>
+      </section>
+    </section>
+
     <!-- 诊断 -->
     <section class="page" id="page-diag">
       <section class="panel">
@@ -518,25 +548,6 @@
           <thead><tr><th>时间</th><th>类型</th><th>对象</th><th>原因</th><th>耗时</th></tr></thead>
           <tbody></tbody>
         </table>
-      </section>
-
-      <section class="panel">
-        <h2>TTS 试听 <span class="muted small">走本地 9880 合成，不发给任何人</span></h2>
-        <div class="toolbar wrap" style="margin-bottom:10px">
-          <label class="muted small">语音模型</label>
-          <select id="ttsModel" style="min-width:180px">
-            <option value="mutsumi">睦模型</option>
-            <option value="rana">乐奈模型（青木阳菜）</option>
-          </select>
-          <button id="ttsModelApply" class="ghost">切换模型</button>
-          <span id="ttsModelMsg" class="muted small"></span>
-        </div>
-        <div class="toolbar wrap">
-          <input id="ttsText" placeholder="输入要合成的话（最多 120 字）" style="flex:1 1 220px">
-          <button id="ttsGo" class="primary">合成试听</button>
-          <span id="ttsMsg" class="muted small"></span>
-        </div>
-        <audio id="ttsAudio" controls class="hidden" style="width:100%;margin-top:12px"></audio>
       </section>
     </section>
 
